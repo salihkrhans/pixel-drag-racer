@@ -161,6 +161,9 @@ export function GarageScreen({
     if (enteringInterior || switchingInteriorTheme) {
       stateRef.current.entryTriggerId += 1;
     }
+    if (garageTheme === 'night-meet') {
+      setActiveDockPanel(null);
+    }
     prevViewModeRef.current = viewMode;
     prevThemeRef.current = garageTheme;
 
@@ -197,12 +200,18 @@ export function GarageScreen({
       },
       onRender: (_alpha, elapsedSec) => {
         const st = stateRef.current;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const logicalW = st.viewMode === 'exterior' ? EXTERIOR_WIDTH : INTERIOR_WIDTH;
+        const logicalH = st.viewMode === 'exterior' ? EXTERIOR_HEIGHT : INTERIOR_HEIGHT;
+        const targetW = Math.round(logicalW * dpr);
+        const targetH = Math.round(logicalH * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         if (st.viewMode === 'exterior') {
-          if (canvas.width !== EXTERIOR_WIDTH || canvas.height !== EXTERIOR_HEIGHT) {
-            canvas.width = EXTERIOR_WIDTH;
-            canvas.height = EXTERIOR_HEIGHT;
-          }
           sceneRenderer.renderExterior(ctx, {
             garageCars: st.garageCars,
             activeCarId: st.car.id,
@@ -210,10 +219,6 @@ export function GarageScreen({
             elapsedSec,
           });
         } else {
-          if (canvas.width !== INTERIOR_WIDTH || canvas.height !== INTERIOR_HEIGHT) {
-            canvas.width = INTERIOR_WIDTH;
-            canvas.height = INTERIOR_HEIGHT;
-          }
           const idleBounce =
             wheelAngularVel > 0.4 && Math.floor(elapsedSec * 14) % 2 === 0 ? 0.5 : 0;
           sceneRenderer.renderInterior(ctx, {
@@ -343,7 +348,7 @@ export function GarageScreen({
             setHoveredTarget(null);
           }}
           onClick={handleCanvasClick}
-          className={`pixel-canvas block h-full w-full ${
+          className={`block h-full w-full ${
             hoveredTarget !== null ? 'cursor-pointer' : 'cursor-default'
           }`}
         />
@@ -419,7 +424,7 @@ export function GarageScreen({
             </div>
           </div>
 
-          {/* Center (Interior Only): Compact 3-Option Garaj Teması Pill Switcher */}
+          {/* Center (Interior Only): Compact 2-Option Garaj Teması Pill Switcher */}
           {viewMode === 'interior' && (
             <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-slate-700/60 bg-slate-950/75 p-1 shadow-xl backdrop-blur-md">
               <span className="hidden pl-2 pr-1 font-pixel text-[9px] tracking-wider text-slate-400 xl:inline">
@@ -445,30 +450,34 @@ export function GarageScreen({
             </div>
           )}
 
-          {/* Right: Quick Action Controls */}
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-700/60 bg-slate-950/75 px-2 py-1.5 shadow-xl backdrop-blur-md">
-            <button
-              type="button"
-              onClick={openRenameDialog}
-              className="rounded-lg border border-slate-700/80 bg-slate-900/85 px-2.5 py-1.5 font-pixel text-[10px] text-slate-200 transition-all hover:border-slate-500 hover:text-white"
-            >
-              İSİM DEĞİŞTİR
-            </button>
-            <button
-              type="button"
-              onClick={() => setLiveryEditorOpen(true)}
-              className="rounded-lg border border-cyan-500/40 bg-slate-900/85 px-2.5 py-1.5 font-pixel text-[10px] text-cyan-300 transition-all hover:border-cyan-400 hover:text-cyan-200"
-            >
-              ÖZEL KAPLAMA
-            </button>
-            <button
-              type="button"
-              onClick={onGoToTuning}
-              className="rounded-lg border border-amber-500/50 bg-amber-500/15 px-2.5 py-1.5 font-pixel text-[10px] text-amber-300 transition-all hover:border-amber-400 hover:bg-amber-500/25 hover:text-amber-200"
-            >
-              DİNAMOMETRE / ŞANZIMAN
-            </button>
-          </div>
+          {/* Right: Quick Action Controls (Exterior Only — kept out of Interior for clean stage) */}
+          {viewMode === 'exterior' ? (
+            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-700/60 bg-slate-950/75 px-2 py-1.5 shadow-xl backdrop-blur-md">
+              <button
+                type="button"
+                onClick={openRenameDialog}
+                className="rounded-lg border border-slate-700/80 bg-slate-900/85 px-2.5 py-1.5 font-pixel text-[10px] text-slate-200 transition-all hover:border-slate-500 hover:text-white"
+              >
+                İSİM DEĞİŞTİR
+              </button>
+              <button
+                type="button"
+                onClick={() => setLiveryEditorOpen(true)}
+                className="rounded-lg border border-cyan-500/40 bg-slate-900/85 px-2.5 py-1.5 font-pixel text-[10px] text-cyan-300 transition-all hover:border-cyan-400 hover:text-cyan-200"
+              >
+                ÖZEL KAPLAMA
+              </button>
+              <button
+                type="button"
+                onClick={onGoToTuning}
+                className="rounded-lg border border-amber-500/50 bg-amber-500/15 px-2.5 py-1.5 font-pixel text-[10px] text-amber-300 transition-all hover:border-amber-400 hover:bg-amber-500/25 hover:text-amber-200"
+              >
+                DİNAMOMETRE / ŞANZIMAN
+              </button>
+            </div>
+          ) : (
+            <div className="w-[228px] shrink-0" />
+          )}
         </div>
 
         {/* ============================================================= */}
@@ -521,20 +530,22 @@ export function GarageScreen({
         {/* ============================================================= */}
         {viewMode === 'interior' && (
           <>
-            {/* Right Floating Compact Frosted-Glass Live Telemetry Card */}
-            <aside className="pointer-events-auto absolute top-16 right-3 z-20 flex w-[258px] flex-col gap-2 rounded-2xl border border-slate-700/60 bg-slate-950/80 p-3.5 shadow-2xl backdrop-blur-md">
-              <div className="border-b border-slate-800/90 pb-2">
-                <div className="flex items-start justify-between gap-2">
-                  <h2 className="truncate font-pixel text-sm text-white">{car.name}</h2>
+            {/* Right Floating Ultra-Compact High-DPI Telemetry Card */}
+            <aside className="pointer-events-auto absolute top-3 right-3 z-20 flex w-56 max-w-[228px] flex-col gap-1.5 rounded-xl border border-slate-700/60 bg-slate-950/80 p-2.5 font-sans antialiased shadow-2xl backdrop-blur-md">
+              <div className="border-b border-slate-800/90 pb-1.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <h2 className="truncate text-xs font-semibold tracking-tight text-white">
+                    {car.name}
+                  </h2>
                   <span
-                    className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-slate-950 ${badgeTheme.bgClass} ${badgeTheme.borderClass}`}
+                    className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums text-slate-950 ${badgeTheme.bgClass} ${badgeTheme.borderClass}`}
                   >
                     {perf.performanceClass} {perf.performanceRating}
                   </span>
                 </div>
-                <div className="mt-1.5 flex items-center gap-1.5">
+                <div className="mt-1 flex items-center gap-1.5">
                   <span
-                    className={`rounded border px-1.5 py-0.5 font-pixel text-[9px] ${getDrivetrainPillClass(
+                    className={`rounded border px-1 py-0.5 text-[9px] font-bold leading-none tracking-wide ${getDrivetrainPillClass(
                       car.drivetrain
                     )}`}
                   >
@@ -546,7 +557,7 @@ export function GarageScreen({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+              <div className="grid grid-cols-2 gap-1 text-[11px]">
                 <TelemetryStatTile
                   label="GÜÇ"
                   value={`${perf.peakHorsepowerBg} BG`}
@@ -569,14 +580,14 @@ export function GarageScreen({
                 />
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-slate-800/90 bg-slate-900/75 px-2.5 py-1.5 font-mono text-[10px]">
-                <span className="font-pixel text-[9px] tracking-wider text-slate-400">
+              <div className="flex items-center justify-between rounded-lg border border-slate-800/90 bg-slate-900/75 px-2 py-1 text-[10px] tabular-nums">
+                <span className="text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
                   NİTRO (NOS)
                 </span>
                 <span
                   className={
                     perf.nosBonusHp > 0
-                      ? 'font-bold text-cyan-300'
+                      ? 'font-semibold text-cyan-300'
                       : 'text-slate-500'
                   }
                 >
@@ -587,8 +598,8 @@ export function GarageScreen({
               </div>
             </aside>
 
-            {/* Left Floating Frosted-Glass Customization Drawer (sits cleanly above car silhouette) */}
-            {activeDockPanel !== null && (
+            {/* Left Floating Frosted-Glass Customization Drawer (ATÖLYE only) */}
+            {garageTheme === 'workshop' && activeDockPanel !== null && (
               <div className="absolute top-16 left-3 z-20 flex max-h-[52%] w-[336px] max-w-[calc(100%-280px)] flex-col overflow-hidden rounded-2xl border border-amber-400/50 bg-slate-950/88 p-3 shadow-2xl backdrop-blur-md">
                 {/* Drawer Header */}
                 <div className="mb-2 flex items-center justify-between border-b border-slate-800 pb-1.5">
@@ -815,39 +826,41 @@ export function GarageScreen({
               </div>
             )}
 
-            {/* Bottom Frosted-Glass Unified Customization & Parts Bar */}
-            <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-slate-700/60 bg-slate-950/80 p-1.5 shadow-2xl backdrop-blur-md">
-              <BottomDockTab
-                active={activeDockPanel === 'parts'}
-                icon="⚙"
-                label="PARÇA TAK"
-                onClick={() => toggleDockPanel('parts')}
-              />
-              <BottomDockTab
-                active={activeDockPanel === 'suspension'}
-                icon="↕"
-                label="SÜSPANSİYON"
-                onClick={() => toggleDockPanel('suspension')}
-              />
-              <BottomDockTab
-                active={activeDockPanel === 'paint'}
-                icon="▣"
-                label="BOYA"
-                onClick={() => toggleDockPanel('paint')}
-              />
-              <BottomDockTab
-                active={activeDockPanel === 'wheels'}
-                icon="◎"
-                label="JANT"
-                onClick={() => toggleDockPanel('wheels')}
-              />
-              <BottomDockTab
-                active={liveryEditorOpen}
-                icon="✦"
-                label="KAPLAMA"
-                onClick={() => setLiveryEditorOpen(true)}
-              />
-            </div>
+            {/* Bottom Frosted-Glass Unified Customization & Parts Bar (ATÖLYE only) */}
+            {garageTheme === 'workshop' && (
+              <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-slate-700/60 bg-slate-950/80 p-1.5 shadow-2xl backdrop-blur-md">
+                <BottomDockTab
+                  active={activeDockPanel === 'parts'}
+                  icon="⚙"
+                  label="PARÇA TAK"
+                  onClick={() => toggleDockPanel('parts')}
+                />
+                <BottomDockTab
+                  active={activeDockPanel === 'suspension'}
+                  icon="↕"
+                  label="SÜSPANSİYON"
+                  onClick={() => toggleDockPanel('suspension')}
+                />
+                <BottomDockTab
+                  active={activeDockPanel === 'paint'}
+                  icon="▣"
+                  label="BOYA"
+                  onClick={() => toggleDockPanel('paint')}
+                />
+                <BottomDockTab
+                  active={activeDockPanel === 'wheels'}
+                  icon="◎"
+                  label="JANT"
+                  onClick={() => toggleDockPanel('wheels')}
+                />
+                <BottomDockTab
+                  active={liveryEditorOpen}
+                  icon="✦"
+                  label="KAPLAMA"
+                  onClick={() => setLiveryEditorOpen(true)}
+                />
+              </div>
+            )}
 
             {/* Bottom-Right Quick Race Launch Button */}
             <button
@@ -923,9 +936,13 @@ interface TelemetryStatTileProps {
 
 function TelemetryStatTile({ label, value, valueClass }: TelemetryStatTileProps) {
   return (
-    <div className="rounded-xl border border-slate-800/90 bg-slate-900/75 px-2.5 py-1.5">
-      <div className="font-pixel text-[8px] tracking-wider text-slate-400">{label}</div>
-      <div className={`mt-0.5 text-xs font-bold tabular-nums ${valueClass}`}>{value}</div>
+    <div className="rounded-lg border border-slate-800/90 bg-slate-900/75 px-2 py-1">
+      <div className="text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+        {label}
+      </div>
+      <div className={`mt-0.5 text-[11px] font-semibold leading-tight tabular-nums ${valueClass}`}>
+        {value}
+      </div>
     </div>
   );
 }

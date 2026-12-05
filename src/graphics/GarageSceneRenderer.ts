@@ -15,6 +15,124 @@ const GARAGE_PAINT_TRANSITION_SEC = 0.18;
 const GARAGE_ENTRY_DURATION_SEC = 0.75;
 const GARAGE_ENTRY_DISTANCE_PX = 420;
 
+interface NightMeetNpcSpec {
+  bodyStyle: CarBodyStyle;
+  fallbackBodyStyle: CarBodyStyle;
+  paintColorId: PaintColorId;
+  wheelStyleId: CarVisualConfig['wheelStyleId'];
+  caliperColor: string;
+  rideHeightPx: number;
+  upgrades: CarVisualUpgrades;
+  centerX: number;
+  groundY: number;
+  scale: number;
+  flipX: boolean;
+}
+
+/** 5 pre-tuned underground meet show cars parked along the Night Meet stalls */
+const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
+  // Back-left stall under warm sodium light
+  {
+    bodyStyle: 'supra-rz',
+    fallbackBodyStyle: 'nsx-r',
+    paintColorId: 'sunburst-yellow',
+    wheelStyleId: 'te37-6spoke',
+    caliperColor: '#ef4444',
+    rideHeightPx: -3,
+    upgrades: {
+      intercoolerSize: 'large',
+      exhaustLevel: 2,
+      hasTitaniumExhaust: true,
+      hasCarbonHood: true,
+      hasCarbonWing: true,
+    },
+    centerX: 392,
+    groundY: 458,
+    scale: 0.42,
+    flipX: false,
+  },
+  // Back-right stall facing aisle
+  {
+    bodyStyle: 'skyline-r32',
+    fallbackBodyStyle: 'evo-vii',
+    paintColorId: 'midnight-purple',
+    wheelStyleId: 'bbs-mesh',
+    caliperColor: '#f59e0b',
+    rideHeightPx: -3,
+    upgrades: {
+      intercoolerSize: 'large',
+      exhaustLevel: 2,
+      hasTitaniumExhaust: true,
+      hasCarbonHood: false,
+      hasCarbonWing: false,
+    },
+    centerX: 888,
+    groundY: 458,
+    scale: 0.42,
+    flipX: true,
+  },
+  // Mid-left stall under amber overpass beam
+  {
+    bodyStyle: 'rx7-fd',
+    fallbackBodyStyle: 'nsx-r',
+    paintColorId: 'milano-red',
+    wheelStyleId: 'deep-5spoke',
+    caliperColor: '#facc15',
+    rideHeightPx: -3,
+    upgrades: {
+      intercoolerSize: 'medium',
+      exhaustLevel: 2,
+      hasTitaniumExhaust: true,
+      hasCarbonHood: true,
+      hasCarbonWing: true,
+    },
+    centerX: 248,
+    groundY: 518,
+    scale: 0.52,
+    flipX: false,
+  },
+  // Mid-right stall under cyan neon glow
+  {
+    bodyStyle: 'silvia-s15',
+    fallbackBodyStyle: 'porsche-930',
+    paintColorId: 'bayside-blue',
+    wheelStyleId: 'te37-6spoke',
+    caliperColor: '#38bdf8',
+    rideHeightPx: -3,
+    upgrades: {
+      intercoolerSize: 'large',
+      exhaustLevel: 2,
+      hasTitaniumExhaust: true,
+      hasCarbonHood: false,
+      hasCarbonWing: true,
+    },
+    centerX: 1032,
+    groundY: 518,
+    scale: 0.52,
+    flipX: true,
+  },
+  // Outer near-left stall peeking behind the foreground bay
+  {
+    bodyStyle: 'e30-coupe',
+    fallbackBodyStyle: 'm3-e46',
+    paintColorId: 'championship-white',
+    wheelStyleId: 'bbs-mesh',
+    caliperColor: '#ef4444',
+    rideHeightPx: -3,
+    upgrades: {
+      intercoolerSize: 'medium',
+      exhaustLevel: 1,
+      hasTitaniumExhaust: false,
+      hasCarbonHood: false,
+      hasCarbonWing: false,
+    },
+    centerX: 132,
+    groundY: 582,
+    scale: 0.58,
+    flipX: false,
+  },
+];
+
 export type GarageViewMode = 'exterior' | 'interior';
 export type GarageHoverTarget =
   | 'workshop-door'
@@ -814,15 +932,22 @@ export class GarageSceneRenderer {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    // Centered foreground bay placement (leaving right side open for floating telemetry card)
+    const isNightMeet = themeKey === 'night-meet';
+
+    // In GECE BULUŞMASI, populate background & side stalls with 5 pre-tuned NPC show cars
+    if (isNightMeet) {
+      this.renderNightMeetNpcCars(ctx, state.bodyStyle, state.elapsedSec);
+    }
+
+    // Centered foreground bay placement (hero centered on wet tarmac in Night Meet)
     const carScale = 0.78; // 960x324 -> 749px wide
-    const carCenterX = 552;
+    const carCenterX = isNightMeet ? 640 : 566;
     const carDestX = Math.round(
       carCenterX - (PixelArtCarRenderer.SPRITE_WIDTH * carScale) / 2
     );
-    const carFloorY = 594;
+    const carFloorY = isNightMeet ? 632 : 594;
     const carDestY = carFloorY - Math.round(PixelArtCarRenderer.GROUND_Y * carScale);
-    const baseReflectionAlpha = themeKey === 'night-meet' ? 0.25 : 0.23;
+    const baseReflectionAlpha = isNightMeet ? 0.26 : 0.23;
 
     // Detect arrival trigger (entering Interior from Exterior or switching ATÖLYE <-> GECE BULUŞMASI)
     const triggerId = state.entryTriggerId ?? 0;
@@ -850,7 +975,6 @@ export class GarageSceneRenderer {
       entrySettleBouncePx = Math.sin(bt * Math.PI * 1.7) * 1.6 * damp;
     }
 
-    const isNightMeet = themeKey === 'night-meet';
     const carKey = `${state.carId}:${state.bodyStyle}`;
     const currentPaintId = state.visual.paintColorId;
     const incomingState: CarRenderState = {
@@ -1104,6 +1228,134 @@ export class GarageSceneRenderer {
         this.outgoingInteriorPaintId,
         paintEased
       );
+    }
+  }
+
+  private renderNightMeetNpcCars(
+    ctx: CanvasRenderingContext2D,
+    playerBodyStyle: CarBodyStyle,
+    elapsedSec: number
+  ): void {
+    for (const npc of NIGHT_MEET_NPC_CARS) {
+      const bodyStyle =
+        npc.bodyStyle === playerBodyStyle ? npc.fallbackBodyStyle : npc.bodyStyle;
+      const scaledW = PixelArtCarRenderer.SPRITE_WIDTH * npc.scale;
+      const drawX = Math.round(npc.centerX - scaledW / 2);
+      const drawY = Math.round(
+        npc.groundY - PixelArtCarRenderer.GROUND_Y * npc.scale
+      );
+
+      const renderState: CarRenderState = {
+        visual: {
+          paintColorId: npc.paintColorId,
+          wheelStyleId: npc.wheelStyleId,
+          rideHeightPx: npc.rideHeightPx,
+          caliperColor: npc.caliperColor,
+          headlightsOn: true,
+          carbonWingEnabled: npc.upgrades.hasCarbonWing,
+        },
+        bodyStyle,
+        upgrades: npc.upgrades,
+        wheelAngleRad: 0.35,
+        elapsedSec,
+      };
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.filter = 'none';
+      ctx.globalAlpha = 1;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+
+      if (npc.flipX) {
+        ctx.translate(npc.centerX * 2, 0);
+        ctx.scale(-1, 1);
+      }
+
+      // Grounded wet-asphalt contact shadow beneath parked meet car
+      const shadowRx = scaledW * 0.46;
+      const shadowRy = Math.max(8, Math.round(18 * npc.scale));
+      const shGrad = ctx.createRadialGradient(
+        npc.centerX,
+        npc.groundY + 2,
+        16,
+        npc.centerX,
+        npc.groundY + 2,
+        shadowRx
+      );
+      shGrad.addColorStop(0, 'rgba(2, 4, 10, 0.78)');
+      shGrad.addColorStop(0.65, 'rgba(3, 6, 12, 0.42)');
+      shGrad.addColorStop(1, 'rgba(3, 6, 12, 0)');
+      ctx.fillStyle = shGrad;
+      ctx.beginPath();
+      ctx.ellipse(npc.centerX, npc.groundY + 2, shadowRx, shadowRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Wet-asphalt vertical mirror reflection
+      this.carRenderer.renderReflectionTo(
+        ctx,
+        drawX,
+        npc.groundY,
+        renderState,
+        npc.scale,
+        0.19
+      );
+
+      // Render intact HD tuned NPC car sprite
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.filter = 'none';
+      ctx.globalAlpha = 1;
+      this.carRenderer.renderTo(ctx, drawX, drawY, renderState, npc.scale);
+
+      // Subtle warm parking-light halo & wet-tarmac light sheen
+      const rideShiftY = PixelArtCarRenderer.getRideShiftY(npc.rideHeightPx);
+      const headX = drawX + PixelArtCarRenderer.HEADLIGHT_X * npc.scale;
+      const headY =
+        drawY + (PixelArtCarRenderer.HEADLIGHT_Y + rideShiftY) * npc.scale;
+      ctx.globalCompositeOperation = 'screen';
+      const parkGlow = ctx.createRadialGradient(
+        headX + 2,
+        headY + 2,
+        1,
+        headX + 2,
+        headY + 2,
+        Math.round(32 * npc.scale)
+      );
+      parkGlow.addColorStop(0, 'rgba(255, 248, 210, 0.72)');
+      parkGlow.addColorStop(0.45, 'rgba(253, 224, 130, 0.26)');
+      parkGlow.addColorStop(1, 'rgba(253, 224, 130, 0)');
+      ctx.fillStyle = parkGlow;
+      ctx.beginPath();
+      ctx.arc(headX + 2, headY + 2, Math.round(32 * npc.scale), 0, Math.PI * 2);
+      ctx.fill();
+
+      const floorGlow = ctx.createRadialGradient(
+        headX + 52 * npc.scale,
+        npc.groundY + 6,
+        6,
+        headX + 52 * npc.scale,
+        npc.groundY + 6,
+        Math.round(92 * npc.scale)
+      );
+      floorGlow.addColorStop(0, 'rgba(254, 240, 175, 0.16)');
+      floorGlow.addColorStop(1, 'rgba(254, 240, 175, 0)');
+      ctx.fillStyle = floorGlow;
+      ctx.beginPath();
+      ctx.ellipse(
+        headX + 52 * npc.scale,
+        npc.groundY + 6,
+        Math.round(92 * npc.scale),
+        Math.round(14 * npc.scale),
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      ctx.restore();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.filter = 'none';
+      ctx.globalAlpha = 1;
     }
   }
 
