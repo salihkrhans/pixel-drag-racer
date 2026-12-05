@@ -558,7 +558,9 @@ export default function App() {
             garageCars={player.garageCars}
             totalGarageSlots={TOTAL_GARAGE_SLOTS}
             cash={player.cash}
-            garageTheme={player.garageTheme ?? 'workshop'}
+            garageTheme={
+              player.garageTheme === 'night-meet' ? 'night-meet' : 'workshop'
+            }
             onChangeGarageTheme={handleChangeGarageTheme}
             onSelectCar={handleSelectCar}
             onRenameCar={handleRenameCar}

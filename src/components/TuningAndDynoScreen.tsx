@@ -19,7 +19,7 @@ interface TuningAndDynoScreenProps {
 }
 
 type LabStation = 'none' | 'dyno' | 'gearbox';
-type LabHoverTarget = 'dyno' | 'gearbox' | null;
+type LabHoverTarget = 'dyno' | 'gearbox' | 'lift' | null;
 
 interface RectBox {
   x: number;
@@ -34,6 +34,10 @@ const LAB_FLOOR_Y = 590;
 const LAB_CAR_SCALE = 0.74; // 960x324 HD car -> 710px wide on 1280x720 lab floor
 const LAB_CENTER_X_IDLE = 640;
 const LAB_CENTER_X_SHIFTED = 415;
+const LAB_ENTRY_DURATION_SEC = 0.65;
+const LAB_ENTRY_DISTANCE_PX = 420;
+const HYDRAULIC_LIFT_DURATION_SEC = 0.9;
+const HYDRAULIC_LIFT_MAX_PX = 72;
 const DYNO_PULL_DURATION_SEC = 3.0;
 
 /** Glowing cyan telemetry waveform wall monitors behind the test pad */
@@ -58,6 +62,14 @@ const GEARBOX_CART_RECT: RectBox = {
   y: 382,
   w: 296,
   h: 174,
+};
+
+/** Clickable hydraulic lift control station beside the right edge of the lab pad */
+const LIFT_CONTROL_RECT: RectBox = {
+  x: 1004,
+  y: 368,
+  w: 112,
+  h: 176,
 };
 
 const GEAR_SLIDER_BOUNDS: Array<{ min: number; max: number }> = [
@@ -109,6 +121,9 @@ function hitTestLabHotspot(px: number, py: number): LabHoverTarget {
   if (pointInRect(px, py, GEARBOX_CART_RECT)) {
     return 'gearbox';
   }
+  if (pointInRect(px, py, LIFT_CONTROL_RECT)) {
+    return 'lift';
+  }
   return null;
 }
 
@@ -140,6 +155,7 @@ export function TuningAndDynoScreen({
 
   // Strictly closed by default so player enters the unobstructed 1280x720 lab
   const [activeStation, setActiveStation] = useState<LabStation>('none');
+  const [liftRaised, setLiftRaised] = useState(false);
   const [hoveredTarget, setHoveredTarget] = useState<LabHoverTarget>(null);
   const [cursorCanvasPos, setCursorCanvasPos] = useState<{ x: number; y: number } | null>(
     null
@@ -183,6 +199,10 @@ export function TuningAndDynoScreen({
     rollerAngleRad: 0,
     flameTimerSec: 0,
     carCenterX: LAB_CENTER_X_IDLE,
+    entryElapsedSec: 0,
+    liftProgress: 0,
+    liftTarget: 0,
+    pendingDynoPull: false,
     activeStation: 'none' as LabStation,
     hoveredTarget: null as LabHoverTarget,
     car,
@@ -199,15 +219,39 @@ export function TuningAndDynoScreen({
   }, [activeStation]);
 
   useEffect(() => {
+    labSimRef.current.liftTarget = liftRaised ? 1 : 0;
+  }, [liftRaised]);
+
+  useEffect(() => {
     labSimRef.current.hoveredTarget = hoveredTarget;
   }, [hoveredTarget]);
 
+  const handleToggleLift = () => {
+    if (dynoRunning) return;
+    setLiftRaised((prev) => !prev);
+  };
+
   const handleStartDynoPull = () => {
     soundEngine.unlock();
+    const sim = labSimRef.current;
+    // If car is raised on the hydraulic lift, lower it smoothly before starting rollers
+    if (liftRaised || sim.liftProgress > 0.02) {
+      setLiftRaised(false);
+      sim.liftTarget = 0;
+      sim.pendingDynoPull = true;
+      setDynoRunning(true);
+      setDynoHasRun(true);
+      setDynoProgress(0);
+      setLiveDynoRpm(perf.effectiveEngine.idleRpm);
+      setLiveDynoPsi(0);
+      return;
+    }
+
     soundEngine.startEngine();
-    labSimRef.current.running = true;
-    labSimRef.current.pullTimeSec = 0;
-    labSimRef.current.flameTimerSec = 0;
+    sim.running = true;
+    sim.pendingDynoPull = false;
+    sim.pullTimeSec = 0;
+    sim.flameTimerSec = 0;
     setDynoRunning(true);
     setDynoHasRun(true);
     setDynoProgress(0);
@@ -230,6 +274,33 @@ export function TuningAndDynoScreen({
       onUpdate: (dt) => {
         const sim = labSimRef.current;
         const eng = sim.perf.effectiveEngine;
+
+        // Drive-in arrival timer (650ms cubic-out roll onto lab pad)
+        if (sim.entryElapsedSec < LAB_ENTRY_DURATION_SEC) {
+          sim.entryElapsedSec = Math.min(
+            LAB_ENTRY_DURATION_SEC,
+            sim.entryElapsedSec + dt
+          );
+        }
+
+        // Smooth 900ms hydraulic lift pump progress (0 -> 1 or 1 -> 0)
+        if (sim.liftProgress !== sim.liftTarget) {
+          const step = dt / HYDRAULIC_LIFT_DURATION_SEC;
+          if (sim.liftProgress < sim.liftTarget) {
+            sim.liftProgress = Math.min(sim.liftTarget, sim.liftProgress + step);
+          } else {
+            sim.liftProgress = Math.max(sim.liftTarget, sim.liftProgress - step);
+          }
+        }
+
+        // Launch queued dyno pull as soon as hydraulic lift finishes lowering
+        if (sim.pendingDynoPull && sim.liftProgress <= 0.001) {
+          sim.pendingDynoPull = false;
+          sim.running = true;
+          sim.pullTimeSec = 0;
+          sim.flameTimerSec = 0;
+          soundEngine.startEngine();
+        }
 
         // Smoothly shift car left when a floating right panel is open so it remains fully visible
         const targetCenterX =
@@ -338,6 +409,8 @@ export function TuningAndDynoScreen({
       setActiveStation('dyno');
     } else if (hit === 'gearbox') {
       setActiveStation('gearbox');
+    } else if (hit === 'lift') {
+      handleToggleLift();
     } else {
       // Empty floor click closes any active floating panel
       setActiveStation('none');
@@ -387,26 +460,35 @@ export function TuningAndDynoScreen({
         />
 
         {/* Top-Left Frosted-Glass Car & Lab Badge */}
-        <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-3 rounded-xl border border-slate-700/60 bg-slate-950/75 px-3.5 py-2 shadow-xl backdrop-blur-md">
-          <div className="flex flex-col">
-            <div className="flex items-center gap-2">
-              <span className="font-pixel text-xs tracking-wide text-slate-100 sm:text-sm">
-                {car.name}
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 rounded border bg-slate-900/90 px-1.5 py-0.5 font-mono text-[10px] font-bold ${classTheme.borderClass} ${classTheme.textClass}`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${classTheme.bgClass}`} />
-                {perf.performanceClass} {perf.performanceRating}
-              </span>
-              <span className="rounded border border-slate-700/80 bg-slate-900/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                {DRIVETRAIN_LABELS_TR[car.drivetrain]}
+        <div className="pointer-events-none absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-3 rounded-xl border border-slate-700/60 bg-slate-950/75 px-3.5 py-2 shadow-xl backdrop-blur-md">
+            <div className="flex flex-col">
+              <div className="flex items-center gap-2">
+                <span className="font-pixel text-xs tracking-wide text-slate-100 sm:text-sm">
+                  {car.name}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded border bg-slate-900/90 px-1.5 py-0.5 font-mono text-[10px] font-bold ${classTheme.borderClass} ${classTheme.textClass}`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${classTheme.bgClass}`} />
+                  {perf.performanceClass} {perf.performanceRating}
+                </span>
+                <span className="rounded border border-slate-700/80 bg-slate-900/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                  {DRIVETRAIN_LABELS_TR[car.drivetrain]}
+                </span>
+              </div>
+              <span className="mt-0.5 font-mono text-[10px] tracking-widest text-cyan-300/90 uppercase">
+                MÜHENDİSLİK &amp; DYNO LABORATUVARI
               </span>
             </div>
-            <span className="mt-0.5 font-mono text-[10px] tracking-widest text-cyan-300/90 uppercase">
-              MÜHENDİSLİK &amp; DYNO LABORATUVARI
-            </span>
           </div>
+
+          {liftRaised && (
+            <div className="flex items-center gap-1.5 rounded-xl border border-emerald-400/70 bg-slate-950/80 px-3 py-1.5 font-pixel text-[10px] tracking-wider text-emerald-300 shadow-xl backdrop-blur-md">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+              <span>HİDROLİK LİFT: AKTİF</span>
+            </div>
+          )}
         </div>
 
         {/* Top-Right Return to Exterior Garage Button */}
@@ -424,7 +506,9 @@ export function TuningAndDynoScreen({
             className={`pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded-lg border px-2.5 py-1 font-pixel text-[10px] tracking-wide whitespace-nowrap shadow-xl backdrop-blur-md ${
               hoveredTarget === 'dyno'
                 ? 'border-cyan-400/80 bg-slate-950/90 text-cyan-200'
-                : 'border-amber-400/80 bg-slate-950/90 text-amber-200'
+                : hoveredTarget === 'lift'
+                  ? 'border-emerald-400/80 bg-slate-950/90 text-emerald-200'
+                  : 'border-amber-400/80 bg-slate-950/90 text-amber-200'
             }`}
             style={{
               left: `${Math.max(12, Math.min(88, (cursorCanvasPos.x / LAB_WIDTH) * 100))}%`,
@@ -433,7 +517,11 @@ export function TuningAndDynoScreen({
           >
             {hoveredTarget === 'dyno'
               ? 'DİNAMOMETRE TESTİ — TIKLA'
-              : 'ŞANZIMAN AYARLARI — TIKLA'}
+              : hoveredTarget === 'lift'
+                ? liftRaised
+                  ? 'LİFTTEN İNDİR — TIKLA'
+                  : 'LİFTE KALDIR — TIKLA'
+                : 'ŞANZIMAN AYARLARI — TIKLA'}
           </div>
         )}
 
@@ -467,6 +555,22 @@ export function TuningAndDynoScreen({
           >
             <span className="h-2 w-2 rounded-full bg-amber-400" />
             <span>ŞANZIMAN</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={dynoRunning}
+            onClick={handleToggleLift}
+            className={`flex items-center gap-2 rounded-xl border px-3.5 py-1.5 font-pixel text-[11px] transition ${
+              dynoRunning
+                ? 'cursor-not-allowed border-slate-800 bg-slate-950/60 text-slate-500'
+                : liftRaised
+                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 shadow-[0_0_16px_rgba(52,211,153,0.28)]'
+                  : 'border-slate-700/80 bg-slate-900/75 text-slate-200 hover:border-emerald-400/70 hover:text-emerald-200'
+            }`}
+          >
+            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+            <span>{liftRaised ? 'LİFTTEN İNDİR' : 'LİFTE KALDIR'}</span>
           </button>
 
           {dynoRunning && (
@@ -1119,6 +1223,9 @@ function renderEngineeringLab(
     rollerAngleRad: number;
     flameTimerSec: number;
     carCenterX: number;
+    entryElapsedSec: number;
+    liftProgress: number;
+    liftTarget: number;
     activeStation: LabStation;
     hoveredTarget: LabHoverTarget;
     car: Car;
@@ -1150,15 +1257,39 @@ function renderEngineeringLab(
   const dynoActive = sim.hoveredTarget === 'dyno' || sim.activeStation === 'dyno';
   const gearboxActive =
     sim.hoveredTarget === 'gearbox' || sim.activeStation === 'gearbox';
+  const liftActive = sim.hoveredTarget === 'lift' || sim.liftTarget > 0;
   drawHotspotHighlight(ctx, DYNO_MONITORS_RECT, '34, 211, 238', dynoActive, elapsedSec);
   drawHotspotHighlight(ctx, GEARBOX_CART_RECT, '251, 191, 36', gearboxActive, elapsedSec);
+  drawHotspotHighlight(ctx, LIFT_CONTROL_RECT, '52, 211, 153', liftActive, elapsedSec);
+
+  // Smooth 650ms cubic-out drive-in arrival + brake suspension pitch settle
+  const entryRawT = Math.max(0, Math.min(1, sim.entryElapsedSec / LAB_ENTRY_DURATION_SEC));
+  const entryEased = 1 - Math.pow(1 - entryRawT, 3);
+  const entryOffsetX = Math.round(-LAB_ENTRY_DISTANCE_PX * (1 - entryEased));
+  const entryWheelSpinRad = (LAB_ENTRY_DISTANCE_PX * entryEased) / 44;
+
+  let entryBrakePitchRad = 0;
+  let entrySettleBouncePx = 0;
+  if (entryRawT > 0.56 && entryRawT < 1) {
+    const bt = (entryRawT - 0.56) / 0.44;
+    const damp = 1 - bt;
+    entryBrakePitchRad = Math.sin(bt * Math.PI * 1.4) * 0.01 * damp;
+    entrySettleBouncePx = Math.sin(bt * Math.PI * 1.6) * 1.4 * damp;
+  }
+
+  // Smooth 900ms hydraulic lift ease-in-out
+  const lp = Math.max(0, Math.min(1, sim.liftProgress));
+  const liftEased = lp * lp * (3 - 2 * lp);
+  const liftHeightPx = Math.round(liftEased * HYDRAULIC_LIFT_MAX_PX);
 
   // Compute exact 960x324 HD car placement on the white reflective studio floor pad
   const bp = CAR_BLUEPRINTS[sim.car.bodyStyle];
   const scale = LAB_CAR_SCALE;
   const scaledCarW = PixelArtCarRenderer.SPRITE_WIDTH * scale;
-  const carDestX = Math.round(sim.carCenterX - scaledCarW / 2);
-  const carDestY = Math.round(LAB_FLOOR_Y - PixelArtCarRenderer.GROUND_Y * scale);
+  const effectiveCenterX = sim.carCenterX + entryOffsetX;
+  const carDestX = Math.round(effectiveCenterX - scaledCarW / 2);
+  const baseCarDestY = Math.round(LAB_FLOOR_Y - PixelArtCarRenderer.GROUND_Y * scale);
+  const carDestY = baseCarDestY - liftHeightPx;
 
   // Subtle recessed dyno roller pits beneath the driven axle(s)
   const rearAxleX = Math.round(carDestX + bp.rearWheelX * scale);
@@ -1172,14 +1303,12 @@ function renderEngineeringLab(
 
   for (const ax of rollerAxles) {
     ctx.save();
-    // Recessed brushed-steel dyno slot flush with the white lab pad
     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
     ctx.fillRect(ax - 54, LAB_FLOOR_Y - 2, 108, 18);
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(ax - 54, LAB_FLOOR_Y - 2, 108, 18);
 
-    // Twin spinning knurled dyno drums under the tire
     for (const offset of [-24, 24]) {
       const cx = ax + offset;
       ctx.fillStyle = '#334155';
@@ -1193,14 +1322,107 @@ function renderEngineeringLab(
     ctx.restore();
   }
 
+  // Heavy-duty 2-post hydraulic lift columns & chrome pistons rising behind the car
+  const liftPostRearX = Math.round(rearAxleX + 74);
+  const liftPostFrontX = Math.round(frontAxleX - 74);
+  const rockerContactY =
+    carDestY +
+    Math.round(
+      (bp.rockerY * 3 +
+        PixelArtCarRenderer.getRideShiftY(
+          sim.car.visual.rideHeightPx + liftEased * 1.2,
+          0
+        )) *
+        scale
+    );
+
+  if (liftEased > 0.005) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    ctx.globalAlpha = Math.min(1, liftEased * 3);
+
+    // Subtle cool under-chassis LED inspection lighting reflecting off the lab pad
+    const underLight = ctx.createRadialGradient(
+      effectiveCenterX,
+      LAB_FLOOR_Y - 4,
+      20,
+      effectiveCenterX,
+      LAB_FLOOR_Y - 4,
+      scaledCarW * 0.42
+    );
+    underLight.addColorStop(0, `rgba(186, 230, 253, ${(0.28 * liftEased).toFixed(3)})`);
+    underLight.addColorStop(0.55, `rgba(56, 189, 248, ${(0.12 * liftEased).toFixed(3)})`);
+    underLight.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = underLight;
+    ctx.beginPath();
+    ctx.ellipse(
+      effectiveCenterX,
+      LAB_FLOOR_Y - 2,
+      scaledCarW * 0.42,
+      26,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+
+    // Twin heavy-duty 2-post hydraulic columns + telescoping chrome pistons
+    const postTopY = Math.round(LAB_FLOOR_Y - 224 - liftHeightPx * 0.25);
+    const padY = Math.min(LAB_FLOOR_Y - 8, rockerContactY + 2);
+    for (const px of [liftPostRearX, liftPostFrontX]) {
+      // Bolted steel floor anchor plate
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(px - 22, LAB_FLOOR_Y - 6, 44, 10);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(px - 20, LAB_FLOOR_Y - 6, 40, 2);
+
+      // Outer structural hydraulic column (behind car body)
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(px - 11, postTopY, 22, LAB_FLOOR_Y - postTopY - 4);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(px - 8, postTopY + 2, 7, LAB_FLOOR_Y - postTopY - 8);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(px + 6, postTopY + 2, 4, LAB_FLOOR_Y - postTopY - 8);
+
+      // Safety-lock hazard collar at top of column
+      ctx.fillStyle = '#10b981';
+      ctx.fillRect(px - 11, postTopY + 4, 22, 4);
+
+      // Telescoping hydraulic inner chrome cylinder supporting the lifting carriage
+      const pistonH = Math.max(8, LAB_FLOOR_Y - padY);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(px - 5, padY, 10, pistonH - 4);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(px - 3, padY, 3, pistonH - 4);
+
+      // Horizontal steel lift arm & rubber jack pad contacting the rocker panel
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(px - 20, padY - 2, 40, 8);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(px - 14, padY - 6, 28, 5);
+    }
+
+    // Cross-bay floor LED inspection strip between the two posts
+    ctx.fillStyle = `rgba(125, 211, 252, ${(0.45 * liftEased).toFixed(3)})`;
+    ctx.fillRect(liftPostRearX + 18, LAB_FLOOR_Y - 2, liftPostFrontX - liftPostRearX - 36, 3);
+    ctx.restore();
+  }
+
   // Soft vertical mirror floor reflection on the polished white lab pad
-  const idleBounce = sim.running ? Math.sin(elapsedSec * 60) * 1.1 : 0;
+  const idleBounce =
+    (sim.running ? Math.sin(elapsedSec * 60) * 1.1 : 0) + entrySettleBouncePx;
   const carRenderState: CarRenderState = {
-    visual: { ...sim.car.visual, headlightsOn: false },
+    visual: {
+      ...sim.car.visual,
+      headlightsOn: false,
+      // Subtle +4px unloaded wheel droop when lifted off the pad
+      rideHeightPx: sim.car.visual.rideHeightPx + liftEased * 1.2,
+    },
     bodyStyle: sim.car.bodyStyle,
     upgrades: sim.perf.visualUpgrades,
     liveryPixels: sim.car.liveryPixels,
-    wheelAngleRad: sim.wheelAngleRad,
+    wheelAngleRad: sim.wheelAngleRad + entryWheelSpinRad,
     idleBouncePx: idleBounce,
     elapsedSec,
   };
@@ -1211,36 +1433,64 @@ function renderEngineeringLab(
   carRenderer.renderReflectionTo(
     ctx,
     carDestX,
-    LAB_FLOOR_Y,
+    LAB_FLOOR_Y + Math.round(liftHeightPx * 0.45),
     carRenderState,
     scale,
-    0.22
+    0.22 * (1 - liftEased * 0.48)
   );
 
-  // Grounded radial contact shadow beneath chassis & tires
+  // Grounded radial contact shadow beneath chassis & tires (softens/widens as lift rises)
   ctx.save();
+  const shadowRx = scaledCarW * (0.46 + liftEased * 0.08);
+  const shadowRy = 15 + liftEased * 7;
+  const shadowPeakAlpha = 0.62 * (1 - liftEased * 0.45);
   const shadowGrad = ctx.createRadialGradient(
-    sim.carCenterX,
-    LAB_FLOOR_Y + 1,
+    effectiveCenterX,
+    LAB_FLOOR_Y + 2,
     30,
-    sim.carCenterX,
-    LAB_FLOOR_Y + 1,
-    scaledCarW * 0.48
+    effectiveCenterX,
+    LAB_FLOOR_Y + 2,
+    shadowRx
   );
-  shadowGrad.addColorStop(0, 'rgba(6, 10, 18, 0.62)');
-  shadowGrad.addColorStop(0.7, 'rgba(6, 10, 18, 0.34)');
+  shadowGrad.addColorStop(0, `rgba(6, 10, 18, ${shadowPeakAlpha.toFixed(3)})`);
+  shadowGrad.addColorStop(0.7, `rgba(6, 10, 18, ${(shadowPeakAlpha * 0.52).toFixed(3)})`);
   shadowGrad.addColorStop(1, 'rgba(6, 10, 18, 0)');
   ctx.fillStyle = shadowGrad;
   ctx.beginPath();
-  ctx.ellipse(sim.carCenterX, LAB_FLOOR_Y + 1, scaledCarW * 0.46, 15, 0, 0, Math.PI * 2);
+  ctx.ellipse(effectiveCenterX, LAB_FLOOR_Y + 2, shadowRx, shadowRy, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
   // Render active 960x324 HD car with intact clear-coat shader & visual upgrades
+  ctx.save();
   ctx.globalCompositeOperation = 'source-over';
   ctx.filter = 'none';
   ctx.globalAlpha = 1;
+  if (Math.abs(entryBrakePitchRad) > 0.0002) {
+    const pivotX = effectiveCenterX + scaledCarW * 0.05;
+    const pivotY = LAB_FLOOR_Y - 26 - liftHeightPx;
+    ctx.translate(pivotX, pivotY);
+    ctx.rotate(entryBrakePitchRad);
+    ctx.translate(-pivotX, -pivotY);
+  }
   carRenderer.renderTo(ctx, carDestX, carDestY, carRenderState, scale);
+  ctx.restore();
+
+  // Foreground steel lift swing-arm pads hugging the rocker pinch-welds when raised
+  if (liftEased > 0.05) {
+    const padY = Math.min(LAB_FLOOR_Y - 8, rockerContactY + 2);
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    ctx.globalAlpha = Math.min(1, liftEased * 2.2);
+    for (const px of [liftPostRearX, liftPostFrontX]) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(px - 12, padY - 4, 24, 5);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(px - 10, padY + 1, 20, 3);
+    }
+    ctx.restore();
+  }
 
   // Redline dyno exhaust backfire flame burst anchored cleanly at per-model exhaust tip
   if (sim.flameTimerSec > 0) {

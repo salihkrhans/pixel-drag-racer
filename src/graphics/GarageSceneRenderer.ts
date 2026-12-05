@@ -12,6 +12,8 @@ import type {
 const GARAGE_CAR_TRANSITION_SEC = 0.28;
 const GARAGE_SLIDE_DISTANCE_PX = 88;
 const GARAGE_PAINT_TRANSITION_SEC = 0.18;
+const GARAGE_ENTRY_DURATION_SEC = 0.75;
+const GARAGE_ENTRY_DISTANCE_PX = 420;
 
 export type GarageViewMode = 'exterior' | 'interior';
 export type GarageHoverTarget =
@@ -45,6 +47,7 @@ export interface InteriorGarageRenderState {
   wheelAngleRad: number;
   idleBouncePx: number;
   transitionDirection?: 1 | -1;
+  entryTriggerId?: number;
   elapsedSec: number;
 }
 
@@ -64,7 +67,6 @@ const BACKDROP_PATHS: Record<BackdropKey, string> = {
   exterior: './sprites/garage-exterior-bg.png',
   workshop: './sprites/garage-interior-bg.png',
   'night-meet': './sprites/garage-night-meet-bg.png',
-  'aero-lab': './sprites/garage-lab-bg.png',
 };
 
 // Module-level preload cache for opaque 1280x720 32-bit pixel-art garage backdrops
@@ -154,6 +156,10 @@ export class GarageSceneRenderer {
   private lastInteriorPaintId: PaintColorId | null = null;
   private outgoingInteriorPaintId: PaintColorId | null = null;
   private interiorPaintStartSec = -10;
+
+  // Smooth 750ms cubic-out driving arrival animation when entering Interior or switching themes
+  private lastEntryTriggerId: number | null = null;
+  private entryStartSec = -10;
 
   constructor() {
     preloadGarageBackdropsOnce();
@@ -781,7 +787,8 @@ export class GarageSceneRenderer {
     ctx.filter = 'none';
     ctx.globalAlpha = 1;
 
-    const themeKey: GarageThemeId = state.theme ?? 'workshop';
+    const themeKey: GarageThemeId =
+      state.theme === 'night-meet' ? 'night-meet' : 'workshop';
     const themeImg = loadedBackdrops.get(themeKey);
 
     if (themeImg) {
@@ -815,18 +822,47 @@ export class GarageSceneRenderer {
     );
     const carFloorY = 594;
     const carDestY = carFloorY - Math.round(PixelArtCarRenderer.GROUND_Y * carScale);
-    const baseReflectionAlpha =
-      themeKey === 'night-meet' ? 0.25 : themeKey === 'aero-lab' ? 0.22 : 0.23;
+    const baseReflectionAlpha = themeKey === 'night-meet' ? 0.25 : 0.23;
 
+    // Detect arrival trigger (entering Interior from Exterior or switching ATÖLYE <-> GECE BULUŞMASI)
+    const triggerId = state.entryTriggerId ?? 0;
+    if (this.lastEntryTriggerId === null || this.lastEntryTriggerId !== triggerId) {
+      this.lastEntryTriggerId = triggerId;
+      this.entryStartSec = state.elapsedSec;
+      this.outgoingInteriorCarState = null;
+    }
+
+    const entryRawT = Math.max(
+      0,
+      Math.min(1, (state.elapsedSec - this.entryStartSec) / GARAGE_ENTRY_DURATION_SEC)
+    );
+    const entryEased = 1 - Math.pow(1 - entryRawT, 3);
+    const entryOffsetX = Math.round(-GARAGE_ENTRY_DISTANCE_PX * (1 - entryEased));
+    const entryWheelSpinRad = (GARAGE_ENTRY_DISTANCE_PX * entryEased) / 44;
+
+    // Subtle brake suspension nose-dip & settle near the end of arrival
+    let entryBrakePitchRad = 0;
+    let entrySettleBouncePx = 0;
+    if (entryRawT > 0.58 && entryRawT < 1) {
+      const bt = (entryRawT - 0.58) / 0.42;
+      const damp = 1 - bt;
+      entryBrakePitchRad = Math.sin(bt * Math.PI * 1.45) * 0.011 * damp;
+      entrySettleBouncePx = Math.sin(bt * Math.PI * 1.7) * 1.6 * damp;
+    }
+
+    const isNightMeet = themeKey === 'night-meet';
     const carKey = `${state.carId}:${state.bodyStyle}`;
     const currentPaintId = state.visual.paintColorId;
     const incomingState: CarRenderState = {
-      visual: { ...state.visual, headlightsOn: false },
+      visual: {
+        ...state.visual,
+        headlightsOn: isNightMeet ? true : false,
+      },
       bodyStyle: state.bodyStyle,
       upgrades: state.upgrades,
       liveryPixels: state.liveryPixels,
-      wheelAngleRad: state.wheelAngleRad,
-      idleBouncePx: state.idleBouncePx,
+      wheelAngleRad: state.wheelAngleRad + entryWheelSpinRad,
+      idleBouncePx: state.idleBouncePx + entrySettleBouncePx,
       elapsedSec: state.elapsedSec,
     };
 
@@ -922,6 +958,25 @@ export class GarageSceneRenderer {
       ctx.fill();
       ctx.restore();
 
+      const drawCarWithPitch = (
+        rState: CarRenderState,
+        drawAlpha: number
+      ) => {
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.filter = 'none';
+        ctx.globalAlpha = drawAlpha;
+        if (Math.abs(entryBrakePitchRad) > 0.0002) {
+          const pivotX = x + PixelArtCarRenderer.SPRITE_WIDTH * carScale * 0.55;
+          const pivotY = carFloorY - 26;
+          ctx.translate(pivotX, pivotY);
+          ctx.rotate(entryBrakePitchRad);
+          ctx.translate(-pivotX, -pivotY);
+        }
+        this.carRenderer.renderTo(ctx, x, carDestY, rState, carScale);
+        ctx.restore();
+      };
+
       if (fadeFromPaintId && fadeProgress < 1) {
         const prevState: CarRenderState = {
           ...renderState,
@@ -943,14 +998,8 @@ export class GarageSceneRenderer {
           carScale,
           baseReflectionAlpha * alpha * fadeProgress
         );
-        ctx.save();
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.filter = 'none';
-        ctx.globalAlpha = alpha;
-        this.carRenderer.renderTo(ctx, x, carDestY, prevState, carScale);
-        ctx.globalAlpha = alpha * fadeProgress;
-        this.carRenderer.renderTo(ctx, x, carDestY, renderState, carScale);
-        ctx.restore();
+        drawCarWithPitch(prevState, alpha);
+        drawCarWithPitch(renderState, alpha * fadeProgress);
       } else {
         this.carRenderer.renderReflectionTo(
           ctx,
@@ -960,16 +1009,85 @@ export class GarageSceneRenderer {
           carScale,
           baseReflectionAlpha * alpha
         );
+        drawCarWithPitch(renderState, alpha);
+      }
+
+      // GECE BULUŞMASI: Dual warm headlight beams + wet asphalt projection pool
+      if (isNightMeet && alpha > 0.15) {
+        const rideShiftY = PixelArtCarRenderer.getRideShiftY(
+          renderState.visual.rideHeightPx,
+          renderState.idleBouncePx ?? 0
+        );
+        const noseX = x + PixelArtCarRenderer.HEADLIGHT_X * carScale;
+        const headY = carDestY + (PixelArtCarRenderer.HEADLIGHT_Y + rideShiftY) * carScale;
         ctx.save();
-        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalCompositeOperation = 'screen';
         ctx.filter = 'none';
         ctx.globalAlpha = alpha;
-        this.carRenderer.renderTo(ctx, x, carDestY, renderState, carScale);
+
+        // Primary forward warm beam cone onto wet asphalt
+        const beamGrad = ctx.createLinearGradient(noseX, headY, noseX + 340, headY + 54);
+        beamGrad.addColorStop(0, 'rgba(255, 244, 198, 0.42)');
+        beamGrad.addColorStop(0.35, 'rgba(253, 224, 145, 0.22)');
+        beamGrad.addColorStop(0.75, 'rgba(251, 191, 36, 0.08)');
+        beamGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(noseX - 4, headY - 8);
+        ctx.lineTo(noseX + 350, headY - 26);
+        ctx.lineTo(noseX + 350, carFloorY + 46);
+        ctx.lineTo(noseX - 4, headY + 12);
+        ctx.closePath();
+        ctx.fill();
+
+        // Secondary lower fog/headlight tight beam
+        const lowBeamGrad = ctx.createLinearGradient(noseX, headY + 6, noseX + 260, carFloorY + 28);
+        lowBeamGrad.addColorStop(0, 'rgba(255, 251, 235, 0.36)');
+        lowBeamGrad.addColorStop(0.5, 'rgba(254, 240, 138, 0.14)');
+        lowBeamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = lowBeamGrad;
+        ctx.beginPath();
+        ctx.moveTo(noseX, headY + 2);
+        ctx.lineTo(noseX + 275, carFloorY - 6);
+        ctx.lineTo(noseX + 260, carFloorY + 34);
+        ctx.lineTo(noseX, headY + 16);
+        ctx.closePath();
+        ctx.fill();
+
+        // Warm glowing lens core & wet-asphalt specular reflection pool
+        const lensGlow = ctx.createRadialGradient(noseX + 2, headY + 2, 2, noseX + 2, headY + 2, 28);
+        lensGlow.addColorStop(0, 'rgba(255, 255, 240, 0.85)');
+        lensGlow.addColorStop(0.4, 'rgba(254, 240, 138, 0.38)');
+        lensGlow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = lensGlow;
+        ctx.beginPath();
+        ctx.arc(noseX + 2, headY + 2, 28, 0, Math.PI * 2);
+        ctx.fill();
+
+        const wetPool = ctx.createRadialGradient(
+          noseX + 125,
+          carFloorY + 14,
+          14,
+          noseX + 125,
+          carFloorY + 14,
+          160
+        );
+        wetPool.addColorStop(0, 'rgba(254, 240, 175, 0.24)');
+        wetPool.addColorStop(0.6, 'rgba(245, 198, 92, 0.09)');
+        wetPool.addColorStop(1, 'rgba(245, 198, 92, 0)');
+        ctx.fillStyle = wetPool;
+        ctx.beginPath();
+        ctx.ellipse(noseX + 125, carFloorY + 14, 160, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.restore();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
       }
     };
 
-    if (this.outgoingInteriorCarState && rawCarT < 1) {
+    if (this.outgoingInteriorCarState && rawCarT < 1 && entryRawT >= 1) {
       const outDx = Math.round(
         -this.interiorTransitionDir * GARAGE_SLIDE_DISTANCE_PX * carEased
       );
@@ -979,7 +1097,13 @@ export class GarageSceneRenderer {
       drawBayCar(this.outgoingInteriorCarState, outDx, 1 - carEased, null, 1);
       drawBayCar(incomingState, inDx, carEased, null, 1);
     } else {
-      drawBayCar(incomingState, 0, 1, this.outgoingInteriorPaintId, paintEased);
+      drawBayCar(
+        incomingState,
+        entryOffsetX,
+        1,
+        this.outgoingInteriorPaintId,
+        paintEased
+      );
     }
   }
 

@@ -1,6 +1,6 @@
 export type ScreenType = 'garage' | 'dealership' | 'race' | 'highway' | 'tuning';
 
-export type GarageThemeId = 'workshop' | 'night-meet' | 'aero-lab';
+export type GarageThemeId = 'workshop' | 'night-meet';
 
 export type PerformanceClass = 'F' | 'E' | 'D' | 'C' | 'B' | 'A' | 'S' | 'R2' | 'X';
 

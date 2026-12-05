@@ -62,7 +62,6 @@ type PartsShopGroup = 'engine-turbo' | 'exhaust-nos' | 'tires-weight';
 const GARAGE_THEME_OPTIONS: ReadonlyArray<{ id: GarageThemeId; labelTr: string }> = [
   { id: 'workshop', labelTr: 'ATÖLYE' },
   { id: 'night-meet', labelTr: 'GECE BULUŞMASI' },
-  { id: 'aero-lab', labelTr: 'MÜHENDİSLİK LAB' },
 ];
 
 function pointInRect(px: number, py: number, box: RectBox): boolean {
@@ -128,6 +127,7 @@ export function GarageScreen({
     spinEnabled: boolean;
     hoveredTarget: GarageHoverTarget;
     transitionDir: 1 | -1;
+    entryTriggerId: number;
   }>({
     viewMode,
     garageTheme,
@@ -137,7 +137,11 @@ export function GarageScreen({
     spinEnabled: wheelTestSpin,
     hoveredTarget: null,
     transitionDir: 1,
+    entryTriggerId: 0,
   });
+
+  const prevViewModeRef = useRef<GarageViewMode>(viewMode);
+  const prevThemeRef = useRef<GarageThemeId>(garageTheme);
 
   const handleCycleCar = useCallback(
     (dir: -1 | 1) => {
@@ -150,6 +154,16 @@ export function GarageScreen({
   );
 
   useEffect(() => {
+    const enteringInterior =
+      prevViewModeRef.current === 'exterior' && viewMode === 'interior';
+    const switchingInteriorTheme =
+      viewMode === 'interior' && prevThemeRef.current !== garageTheme;
+    if (enteringInterior || switchingInteriorTheme) {
+      stateRef.current.entryTriggerId += 1;
+    }
+    prevViewModeRef.current = viewMode;
+    prevThemeRef.current = garageTheme;
+
     stateRef.current.viewMode = viewMode;
     stateRef.current.garageTheme = garageTheme;
     stateRef.current.car = car;
@@ -212,6 +226,7 @@ export function GarageScreen({
             wheelAngleRad,
             idleBouncePx: idleBounce,
             transitionDirection: st.transitionDir,
+            entryTriggerId: st.entryTriggerId,
             elapsedSec,
           });
         }

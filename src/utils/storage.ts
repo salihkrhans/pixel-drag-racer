@@ -178,8 +178,7 @@ export function loadPlayerState(): PlayerState {
         typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
       garageTheme:
         parsed.garageTheme === 'workshop' ||
-        parsed.garageTheme === 'night-meet' ||
-        parsed.garageTheme === 'aero-lab'
+        parsed.garageTheme === 'night-meet'
           ? parsed.garageTheme
           : 'workshop',
       stats: {
