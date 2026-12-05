@@ -1,0 +1,1251 @@
+import type { CarBodyStyle } from '../types/game';
+
+export type Point2D = [number, number];
+
+export type FactoryWingStyle =
+  | 'none'
+  | 'ducktail'
+  | 'csl-ducktail'
+  | 'spoon-hatch'
+  | 'supra-hoop'
+  | 'r32-wing'
+  | 'r34-pedestal'
+  | 'e30-lip'
+  | 'tegra-blade'
+  | 'fd-99spec'
+  | 'evo-rally'
+  | 'nsx-flush'
+  | 's14-low'
+  | 's15-specr'
+  | 'whale-tail';
+
+export type HeadlightDesign =
+  | 'jdm-crystal'
+  | 'sleek-projector'
+  | 'porsche-pod'
+  | 'e30-quad'
+  | 'muscle-recessed'
+  | 'foxbody-aero';
+
+export type TaillightDesign =
+  | 'jdm-tier'
+  | 'gtr-twin-round'
+  | 'supra-bubble'
+  | 'flush-bar'
+  | 'porsche-reflector'
+  | 'muscle-bar';
+
+export interface CarBlueprint {
+  id: CarBodyStyle;
+  /** Sprite PNG file stem inside public/sprites/cars/<spriteId>.png */
+  spriteId: string;
+  /** Per-model wheel axle coordinates & radius in 960x324 HD sprite coordinates */
+  rearWheelX: number;
+  frontWheelX: number;
+  wheelY: number;
+  wheelRadius: number;
+  /** Per-model aftermarket exhaust tip anchor at rear bumper lower edge (960x324 HD) */
+  exhaustX: number;
+  exhaustY: number;
+  /** Per-model front-mount intercooler grille opening center (960x324 HD) */
+  intercoolerX: number;
+  intercoolerY: number;
+  /** Per-model rear trunk deck wing strut anchor (960x324 HD) */
+  wingX: number;
+  wingY: number;
+  /** Suppress trunk-mounted carbon GT wings on hatchbacks and commercial vans */
+  suppressTrunkWing?: boolean;
+  /** Rearmost and frontmost painted body X coordinates in 320x108 sprite space */
+  rearX: number;
+  frontX: number;
+  /**
+   * Ordered (x, y) contour from rear tail top -> trunk/hatch -> C-pillar -> roof ->
+   * A-pillar -> hood -> front nose tip. Interpolated smoothly for crisp 32-bit curves.
+   */
+  upperProfile: Point2D[];
+  /** Horizontal Y of the sculpted upper door/fender shoulder highlight crease */
+  shoulderY: number;
+  /** Slight forward rake drop (positive = front sits lower than rear) */
+  shoulderRakePx: number;
+  /** Lower rocker / skirt bottom Y */
+  rockerY: number;
+  /** Greenhouse window outline */
+  window: {
+    topY: number;
+    bottomY: number;
+    roofLeftX: number;
+    roofRightX: number;
+    baseLeftX: number;
+    baseRightX: number;
+    bPillarX: number;
+    /** Optional 4-door rear pillar (Evo VII) */
+    rearDoorPillarX?: number;
+    /** Iconic Hofmeister kink / R32 C-pillar rear quarter glass notch */
+    hasCpillarKink?: boolean;
+    /** Recessed flying-buttress fastback C-pillar (1970 Charger R/T) */
+    hasFlyingButtress?: boolean;
+    /** Blacked-out fighter-jet canopy roof (NSX-R) */
+    blackCanopy?: boolean;
+  };
+  /** Door panel seam X coordinates */
+  doorRearX: number;
+  doorFrontX: number;
+  /** Optional 4-door center seam X */
+  doorMidX?: number;
+  /** Side mirror anchor X & Y */
+  mirrorX: number;
+  mirrorY: number;
+  /** Hood shut-line X & front end X for carbon hood weave */
+  hoodStartX: number;
+  hoodEndX: number;
+  /** Factory spoiler / aero wing */
+  factoryWing: FactoryWingStyle;
+  headlight: HeadlightDesign;
+  taillight: TaillightDesign;
+  /** Model-specific real-world styling cues */
+  cues: {
+    hasSideMolding?: boolean;
+    hasFenderGillE46?: boolean;
+    hasFenderVent?: boolean;
+    hasN1BumperDucts?: boolean;
+    hasMidshipScoop?: boolean;
+    hasHoodVent?: boolean;
+    hasChromeBumpers?: boolean;
+    hasBlowerScoop?: boolean;
+    hasBoxFlares?: boolean;
+    hasPorscheFrogPod?: boolean;
+    hasWideRearHaunch?: boolean;
+  };
+}
+
+/**
+ * Linearly interpolates Y along an ascending-X polyline contour.
+ */
+export function sampleContourY(points: Point2D[], x: number): number {
+  if (x <= points[0][0]) return points[0][1];
+  const last = points[points.length - 1];
+  if (x >= last[0]) return last[1];
+  for (let i = 0; i < points.length - 1; i++) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[i + 1];
+    if (x >= x0 && x <= x1) {
+      const t = (x - x0) / Math.max(1e-5, x1 - x0);
+      return y0 + (y1 - y0) * t;
+    }
+  }
+  return last[1];
+}
+
+/**
+ * 16 bespoke 320x108 automotive side-profile blueprints matching real-world
+ * proportions, pillar angles, fender haunches, and signature factory details.
+ */
+export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
+  // 1. 1994 Kanjo Coupe (EJ1 Civic Coupe — sleek 90s JDM notchback)
+  'kanjo-coupe': {
+    id: 'kanjo-coupe',
+    spriteId: 'kanjo-coupe',
+    rearWheelX: 263,
+    frontWheelX: 711,
+    wheelY: 246,
+    wheelRadius: 54,
+    exhaustX: 147,
+    exhaustY: 250,
+    intercoolerX: 832,
+    intercoolerY: 246,
+    wingX: 157,
+    wingY: 118,
+    rearX: 16,
+    frontX: 304,
+    upperProfile: [
+      [16, 46],
+      [20, 44],
+      [48, 43],
+      [60, 42],
+      [96, 24],
+      [108, 22],
+      [158, 22],
+      [168, 24],
+      [212, 43],
+      [268, 48],
+      [296, 54],
+      [304, 59],
+    ],
+    shoulderY: 59,
+    shoulderRakePx: 2,
+    rockerY: 84,
+    window: {
+      topY: 25,
+      bottomY: 44,
+      roofLeftX: 103,
+      roofRightX: 162,
+      baseLeftX: 64,
+      baseRightX: 205,
+      bPillarX: 128,
+    },
+    doorRearX: 118,
+    doorFrontX: 204,
+    mirrorX: 192,
+    mirrorY: 39,
+    hoodStartX: 210,
+    hoodEndX: 296,
+    factoryWing: 'ducktail',
+    headlight: 'jdm-crystal',
+    taillight: 'jdm-tier',
+    cues: { hasSideMolding: true },
+  },
+
+  // 2. 1992 Civic Hatch (EG6 3-door hatchback + raked rear glass + Spoon roof wing)
+  'civic-hatch': {
+    id: 'civic-hatch',
+    spriteId: 'civic-hatch',
+    rearWheelX: 256,
+    frontWheelX: 687,
+    wheelY: 244,
+    wheelRadius: 56,
+    exhaustX: 186,
+    exhaustY: 253,
+    intercoolerX: 794,
+    intercoolerY: 254,
+    wingX: 188,
+    wingY: 99,
+    suppressTrunkWing: true,
+    rearX: 22,
+    frontX: 298,
+    upperProfile: [
+      [22, 46],
+      [27, 43],
+      [44, 24],
+      [54, 21],
+      [154, 21],
+      [166, 23],
+      [208, 43],
+      [264, 48],
+      [290, 54],
+      [298, 59],
+    ],
+    shoulderY: 59,
+    shoulderRakePx: 2,
+    rockerY: 84,
+    window: {
+      topY: 24,
+      bottomY: 44,
+      roofLeftX: 52,
+      roofRightX: 158,
+      baseLeftX: 34,
+      baseRightX: 201,
+      bPillarX: 112,
+    },
+    doorRearX: 106,
+    doorFrontX: 198,
+    mirrorX: 186,
+    mirrorY: 39,
+    hoodStartX: 206,
+    hoodEndX: 290,
+    factoryWing: 'spoon-hatch',
+    headlight: 'jdm-crystal',
+    taillight: 'jdm-tier',
+    cues: { hasSideMolding: true },
+  },
+
+  // 3. 1998 Silvia S14 (Sleek low S-chassis fastback)
+  'silvia-s14': {
+    id: 'silvia-s14',
+    spriteId: 'silvia-s15',
+    rearWheelX: 242,
+    frontWheelX: 729,
+    wheelY: 235,
+    wheelRadius: 65,
+    exhaustX: 96,
+    exhaustY: 260,
+    intercoolerX: 874,
+    intercoolerY: 238,
+    wingX: 124,
+    wingY: 122,
+    rearX: 15,
+    frontX: 306,
+    upperProfile: [
+      [15, 45],
+      [20, 43],
+      [54, 43],
+      [94, 25],
+      [106, 23],
+      [154, 23],
+      [166, 25],
+      [212, 43],
+      [272, 47],
+      [298, 53],
+      [306, 58],
+    ],
+    shoulderY: 58,
+    shoulderRakePx: 2,
+    rockerY: 84,
+    window: {
+      topY: 26,
+      bottomY: 44,
+      roofLeftX: 101,
+      roofRightX: 158,
+      baseLeftX: 60,
+      baseRightX: 204,
+      bPillarX: 124,
+    },
+    doorRearX: 116,
+    doorFrontX: 202,
+    mirrorX: 190,
+    mirrorY: 39,
+    hoodStartX: 210,
+    hoodEndX: 298,
+    factoryWing: 's14-low',
+    headlight: 'sleek-projector',
+    taillight: 'jdm-tier',
+    cues: {},
+  },
+
+  // 4. 1998 Silvia S15 Spec-R (Sharp angled projectors, sculpted skirts & Spec-R wing)
+  'silvia-s15': {
+    id: 'silvia-s15',
+    spriteId: 'silvia-s15',
+    rearWheelX: 242,
+    frontWheelX: 729,
+    wheelY: 235,
+    wheelRadius: 65,
+    exhaustX: 96,
+    exhaustY: 260,
+    intercoolerX: 874,
+    intercoolerY: 238,
+    wingX: 124,
+    wingY: 122,
+    rearX: 15,
+    frontX: 307,
+    upperProfile: [
+      [15, 45],
+      [20, 43],
+      [52, 43],
+      [92, 25],
+      [106, 23],
+      [156, 23],
+      [168, 25],
+      [214, 43],
+      [274, 48],
+      [299, 54],
+      [307, 59],
+    ],
+    shoulderY: 58,
+    shoulderRakePx: 3,
+    rockerY: 84,
+    window: {
+      topY: 26,
+      bottomY: 44,
+      roofLeftX: 100,
+      roofRightX: 160,
+      baseLeftX: 58,
+      baseRightX: 206,
+      bPillarX: 126,
+    },
+    doorRearX: 118,
+    doorFrontX: 204,
+    mirrorX: 192,
+    mirrorY: 39,
+    hoodStartX: 212,
+    hoodEndX: 299,
+    factoryWing: 's15-specr',
+    headlight: 'sleek-projector',
+    taillight: 'flush-bar',
+    cues: { hasWideRearHaunch: true },
+  },
+
+  // 5. 1995 Supra MK4 RZ (A80 curves: long rounded nose, swept cabin, haunch, hoop wing)
+  'supra-rz': {
+    id: 'supra-rz',
+    spriteId: 'supra-mk4',
+    rearWheelX: 262,
+    frontWheelX: 720,
+    wheelY: 236,
+    wheelRadius: 64,
+    exhaustX: 128,
+    exhaustY: 248,
+    intercoolerX: 849,
+    intercoolerY: 252,
+    wingX: 144,
+    wingY: 116,
+    rearX: 14,
+    frontX: 308,
+    upperProfile: [
+      [14, 47],
+      [19, 44],
+      [42, 43],
+      [88, 25],
+      [104, 23],
+      [146, 23],
+      [158, 25],
+      [204, 44],
+      [268, 47],
+      [296, 53],
+      [306, 58],
+      [308, 62],
+    ],
+    shoulderY: 59,
+    shoulderRakePx: 3,
+    rockerY: 84,
+    window: {
+      topY: 26,
+      bottomY: 45,
+      roofLeftX: 98,
+      roofRightX: 150,
+      baseLeftX: 48,
+      baseRightX: 196,
+      bPillarX: 120,
+    },
+    doorRearX: 112,
+    doorFrontX: 196,
+    mirrorX: 184,
+    mirrorY: 40,
+    hoodStartX: 202,
+    hoodEndX: 298,
+    factoryWing: 'supra-hoop',
+    headlight: 'sleek-projector',
+    taillight: 'supra-bubble',
+    cues: { hasFenderVent: true, hasWideRearHaunch: true },
+  },
+
+  // 6. 1994 Skyline R32 GT-R (Forward rake, R32 C-pillar kink, N1 ducts, R32 wing, twin-round tails)
+  'skyline-r32': {
+    id: 'skyline-r32',
+    spriteId: 'skyline-r32',
+    rearWheelX: 258,
+    frontWheelX: 707,
+    wheelY: 238,
+    wheelRadius: 62,
+    exhaustX: 132,
+    exhaustY: 252,
+    intercoolerX: 841,
+    intercoolerY: 252,
+    wingX: 148,
+    wingY: 120,
+    rearX: 16,
+    frontX: 305,
+    upperProfile: [
+      [16, 44],
+      [20, 42],
+      [58, 42],
+      [88, 23],
+      [98, 21],
+      [158, 21],
+      [168, 23],
+      [206, 43],
+      [272, 46],
+      [298, 50],
+      [305, 55],
+    ],
+    shoulderY: 57,
+    shoulderRakePx: 3,
+    rockerY: 84,
+    window: {
+      topY: 24,
+      bottomY: 43,
+      roofLeftX: 94,
+      roofRightX: 162,
+      baseLeftX: 64,
+      baseRightX: 199,
+      bPillarX: 124,
+      hasCpillarKink: true,
+    },
+    doorRearX: 116,
+    doorFrontX: 200,
+    mirrorX: 188,
+    mirrorY: 38,
+    hoodStartX: 205,
+    hoodEndX: 298,
+    factoryWing: 'r32-wing',
+    headlight: 'jdm-crystal',
+    taillight: 'gtr-twin-round',
+    cues: { hasN1BumperDucts: true, hasBoxFlares: true },
+  },
+
+  // 7. 1999 Skyline R34 GT-R (Muscular boxy BNR34, dual-blade pedestal wing, twin-round tails)
+  'skyline-gtr': {
+    id: 'skyline-gtr',
+    spriteId: 'skyline-r32',
+    rearWheelX: 258,
+    frontWheelX: 707,
+    wheelY: 238,
+    wheelRadius: 62,
+    exhaustX: 132,
+    exhaustY: 252,
+    intercoolerX: 841,
+    intercoolerY: 252,
+    wingX: 148,
+    wingY: 120,
+    rearX: 15,
+    frontX: 307,
+    upperProfile: [
+      [15, 44],
+      [19, 42],
+      [58, 42],
+      [86, 22],
+      [96, 20],
+      [160, 20],
+      [170, 22],
+      [208, 42],
+      [278, 45],
+      [301, 49],
+      [307, 54],
+    ],
+    shoulderY: 57,
+    shoulderRakePx: 2,
+    rockerY: 84,
+    window: {
+      topY: 23,
+      bottomY: 43,
+      roofLeftX: 92,
+      roofRightX: 164,
+      baseLeftX: 64,
+      baseRightX: 201,
+      bPillarX: 124,
+      hasCpillarKink: true,
+    },
+    doorRearX: 116,
+    doorFrontX: 202,
+    mirrorX: 190,
+    mirrorY: 38,
+    hoodStartX: 207,
+    hoodEndX: 300,
+    factoryWing: 'r34-pedestal',
+    headlight: 'jdm-crystal',
+    taillight: 'gtr-twin-round',
+    cues: { hasN1BumperDucts: true, hasBoxFlares: true },
+  },
+
+  // 8. 1991 Bimmer E30 Coupe (Crisp 80s 3-box German coupe, upright nose, Hofmeister kink)
+  'e30-coupe': {
+    id: 'e30-coupe',
+    spriteId: 'bimmer-e30',
+    rearWheelX: 270,
+    frontWheelX: 723,
+    wheelY: 241,
+    wheelRadius: 59,
+    exhaustX: 147,
+    exhaustY: 252,
+    intercoolerX: 831,
+    intercoolerY: 235,
+    wingX: 158,
+    wingY: 132,
+    rearX: 17,
+    frontX: 302,
+    upperProfile: [
+      [17, 44],
+      [20, 42],
+      [62, 42],
+      [82, 21],
+      [90, 19],
+      [162, 19],
+      [170, 21],
+      [198, 42],
+      [278, 44],
+      [298, 46],
+      [302, 50],
+    ],
+    shoulderY: 56,
+    shoulderRakePx: 0,
+    rockerY: 84,
+    window: {
+      topY: 22,
+      bottomY: 42,
+      roofLeftX: 86,
+      roofRightX: 164,
+      baseLeftX: 68,
+      baseRightX: 193,
+      bPillarX: 122,
+      hasCpillarKink: true,
+    },
+    doorRearX: 116,
+    doorFrontX: 198,
+    mirrorX: 186,
+    mirrorY: 37,
+    hoodStartX: 198,
+    hoodEndX: 298,
+    factoryWing: 'e30-lip',
+    headlight: 'e30-quad',
+    taillight: 'jdm-tier',
+    cues: { hasSideMolding: true, hasBoxFlares: true },
+  },
+
+  // 9. 2001 Bimmer M3 E46 (Flared arches, E46 side gill vent, smooth coupe roof, CSL ducktail)
+  'm3-e46': {
+    id: 'm3-e46',
+    spriteId: 'bimmer-e46',
+    rearWheelX: 255,
+    frontWheelX: 745,
+    wheelY: 237,
+    wheelRadius: 63,
+    exhaustX: 129,
+    exhaustY: 258,
+    intercoolerX: 855,
+    intercoolerY: 248,
+    wingX: 146,
+    wingY: 120,
+    rearX: 16,
+    frontX: 306,
+    upperProfile: [
+      [16, 45],
+      [20, 42],
+      [54, 42],
+      [88, 22],
+      [100, 20],
+      [158, 20],
+      [170, 22],
+      [208, 42],
+      [274, 46],
+      [299, 51],
+      [306, 56],
+    ],
+    shoulderY: 57,
+    shoulderRakePx: 2,
+    rockerY: 84,
+    window: {
+      topY: 23,
+      bottomY: 43,
+      roofLeftX: 95,
+      roofRightX: 162,
+      baseLeftX: 60,
+      baseRightX: 201,
+      bPillarX: 124,
+      hasCpillarKink: true,
+    },
+    doorRearX: 116,
+    doorFrontX: 202,
+    mirrorX: 190,
+    mirrorY: 38,
+    hoodStartX: 208,
+    hoodEndX: 298,
+    factoryWing: 'csl-ducktail',
+    headlight: 'jdm-crystal',
+    taillight: 'flush-bar',
+    cues: { hasFenderGillE46: true, hasBoxFlares: true, hasWideRearHaunch: true },
+  },
+
+  // 10. 1988 Stuttgart 930 Turbo (Iconic 911 teardrop roof, upright frog-eye headlight pod, whale-tail)
+  'porsche-930': {
+    id: 'porsche-930',
+    spriteId: 'stuttgart-930',
+    rearWheelX: 286,
+    frontWheelX: 706,
+    wheelY: 237,
+    wheelRadius: 63,
+    exhaustX: 135,
+    exhaustY: 249,
+    intercoolerX: 836,
+    intercoolerY: 236,
+    wingX: 154,
+    wingY: 124,
+    rearX: 18,
+    frontX: 302,
+    upperProfile: [
+      [18, 49],
+      [24, 46],
+      [48, 43],
+      [98, 24],
+      [118, 21],
+      [154, 21],
+      [166, 24],
+      [202, 45],
+      [256, 50],
+      [284, 54],
+      [296, 56],
+      [302, 60],
+    ],
+    shoulderY: 60,
+    shoulderRakePx: 2,
+    rockerY: 84,
+    window: {
+      topY: 24,
+      bottomY: 45,
+      roofLeftX: 108,
+      roofRightX: 158,
+      baseLeftX: 66,
+      baseRightX: 195,
+      bPillarX: 128,
+    },
+    doorRearX: 120,
+    doorFrontX: 198,
+    mirrorX: 186,
+    mirrorY: 40,
+    hoodStartX: 202,
+    hoodEndX: 292,
+    factoryWing: 'whale-tail',
+    headlight: 'porsche-pod',
+    taillight: 'porsche-reflector',
+    cues: { hasPorscheFrogPod: true, hasWideRearHaunch: true },
+  },
+
+  // 11. 1990 Mustang 5.0 Foxbody (Crisp Foxbody wedge hood, boxy greenhouse, rub-strip molding)
+  'foxbody-v8': {
+    id: 'foxbody-v8',
+    spriteId: 'mustang-fox',
+    rearWheelX: 262,
+    frontWheelX: 705,
+    wheelY: 238,
+    wheelRadius: 62,
+    exhaustX: 127,
+    exhaustY: 246,
+    intercoolerX: 845,
+    intercoolerY: 223,
+    wingX: 146,
+    wingY: 138,
+    rearX: 15,
+    frontX: 307,
+    upperProfile: [
+      [15, 45],
+      [20, 43],
+      [52, 43],
+      [82, 22],
+      [92, 20],
+      [152, 20],
+      [164, 22],
+      [198, 43],
+      [276, 46],
+      [300, 50],
+      [307, 55],
+    ],
+    shoulderY: 57,
+    shoulderRakePx: 1,
+    rockerY: 84,
+    window: {
+      topY: 23,
+      bottomY: 43,
+      roofLeftX: 88,
+      roofRightX: 156,
+      baseLeftX: 58,
+      baseRightX: 192,
+      bPillarX: 118,
+    },
+    doorRearX: 110,
+    doorFrontX: 196,
+    mirrorX: 184,
+    mirrorY: 38,
+    hoodStartX: 198,
+    hoodEndX: 299,
+    factoryWing: 'ducktail',
+    headlight: 'foxbody-aero',
+    taillight: 'muscle-bar',
+    cues: { hasSideMolding: true },
+  },
+
+  // 13. 1970 Charger R/T V8 (Long aggressive muscle hood, flying-buttress C-pillar, chrome bumpers, blower scoop)
+  'charger-v8': {
+    id: 'charger-v8',
+    spriteId: 'charger-rt',
+    rearWheelX: 251,
+    frontWheelX: 752,
+    wheelY: 239,
+    wheelRadius: 61,
+    exhaustX: 70,
+    exhaustY: 239,
+    intercoolerX: 894,
+    intercoolerY: 226,
+    wingX: 106,
+    wingY: 136,
+    rearX: 13,
+    frontX: 310,
+    upperProfile: [
+      [13, 45],
+      [18, 43],
+      [48, 43],
+      [78, 24],
+      [90, 22],
+      [146, 22],
+      [156, 24],
+      [188, 43],
+      [284, 44],
+      [305, 47],
+      [310, 51],
+    ],
+    shoulderY: 57,
+    shoulderRakePx: 0,
+    rockerY: 84,
+    window: {
+      topY: 25,
+      bottomY: 43,
+      roofLeftX: 88,
+      roofRightX: 148,
+      baseLeftX: 74,
+      baseRightX: 182,
+      bPillarX: 114,
+      hasFlyingButtress: true,
+    },
+    doorRearX: 106,
+    doorFrontX: 192,
+    mirrorX: 178,
+    mirrorY: 38,
+    hoodStartX: 190,
+    hoodEndX: 304,
+    factoryWing: 'none',
+    headlight: 'muscle-recessed',
+    taillight: 'muscle-bar',
+    cues: {
+      hasChromeBumpers: true,
+      hasBlowerScoop: true,
+      hasWideRearHaunch: true,
+    },
+  },
+
+  // 14. 1997 Dorito RX-7 FD (Teardrop FD3S roof, low nose, fender vent, 99-spec spoiler)
+  'rx7-fd': {
+    id: 'rx7-fd',
+    spriteId: 'rx7-fd',
+    rearWheelX: 246,
+    frontWheelX: 736,
+    wheelY: 235,
+    wheelRadius: 65,
+    exhaustX: 90,
+    exhaustY: 251,
+    intercoolerX: 871,
+    intercoolerY: 252,
+    wingX: 126,
+    wingY: 122,
+    rearX: 16,
+    frontX: 307,
+    upperProfile: [
+      [16, 47],
+      [22, 45],
+      [46, 44],
+      [96, 26],
+      [112, 24],
+      [150, 24],
+      [164, 26],
+      [208, 45],
+      [270, 50],
+      [298, 56],
+      [307, 61],
+    ],
+    shoulderY: 60,
+    shoulderRakePx: 3,
+    rockerY: 84,
+    window: {
+      topY: 27,
+      bottomY: 46,
+      roofLeftX: 104,
+      roofRightX: 154,
+      baseLeftX: 54,
+      baseRightX: 200,
+      bPillarX: 124,
+    },
+    doorRearX: 116,
+    doorFrontX: 198,
+    mirrorX: 186,
+    mirrorY: 41,
+    hoodStartX: 206,
+    hoodEndX: 299,
+    factoryWing: 'fd-99spec',
+    headlight: 'sleek-projector',
+    taillight: 'supra-bubble',
+    cues: { hasFenderVent: true, hasWideRearHaunch: true },
+  },
+
+  // 15. 2001 Lancer Evo VII (4-door rally sedan, B-pillar + rear door seam, box flares, hood vent, tall rally wing)
+  'evo-vii': {
+    id: 'evo-vii',
+    spriteId: 'evo-vii',
+    rearWheelX: 270,
+    frontWheelX: 686,
+    wheelY: 244,
+    wheelRadius: 56,
+    exhaustX: 171,
+    exhaustY: 262,
+    intercoolerX: 803,
+    intercoolerY: 247,
+    wingX: 182,
+    wingY: 124,
+    rearX: 15,
+    frontX: 306,
+    upperProfile: [
+      [15, 44],
+      [19, 42],
+      [50, 42],
+      [74, 21],
+      [84, 19],
+      [164, 19],
+      [176, 21],
+      [212, 42],
+      [276, 46],
+      [299, 51],
+      [306, 56],
+    ],
+    shoulderY: 57,
+    shoulderRakePx: 2,
+    rockerY: 84,
+    window: {
+      topY: 22,
+      bottomY: 43,
+      roofLeftX: 80,
+      roofRightX: 168,
+      baseLeftX: 56,
+      baseRightX: 204,
+      bPillarX: 124,
+      rearDoorPillarX: 84,
+    },
+    doorRearX: 74,
+    doorMidX: 125,
+    doorFrontX: 204,
+    mirrorX: 192,
+    mirrorY: 38,
+    hoodStartX: 210,
+    hoodEndX: 298,
+    factoryWing: 'evo-rally',
+    headlight: 'jdm-crystal',
+    taillight: 'jdm-tier',
+    cues: { hasHoodVent: true, hasBoxFlares: true, hasN1BumperDucts: true },
+  },
+
+  // 16. 2002 Midship NSX-R (True mid-engine wedge: cab-forward black canopy, side scoop, long rear deck)
+  'nsx-r': {
+    id: 'nsx-r',
+    spriteId: 'nsx-r',
+    rearWheelX: 219,
+    frontWheelX: 734,
+    wheelY: 235,
+    wheelRadius: 65,
+    exhaustX: 69,
+    exhaustY: 256,
+    intercoolerX: 894,
+    intercoolerY: 254,
+    wingX: 104,
+    wingY: 114,
+    rearX: 13,
+    frontX: 309,
+    upperProfile: [
+      [13, 45],
+      [18, 43],
+      [76, 43],
+      [110, 26],
+      [124, 24],
+      [174, 24],
+      [186, 26],
+      [226, 45],
+      [276, 52],
+      [302, 57],
+      [309, 62],
+    ],
+    shoulderY: 60,
+    shoulderRakePx: 4,
+    rockerY: 84,
+    window: {
+      topY: 26,
+      bottomY: 45,
+      roofLeftX: 118,
+      roofRightX: 178,
+      baseLeftX: 86,
+      baseRightX: 218,
+      bPillarX: 144,
+      blackCanopy: true,
+    },
+    doorRearX: 118,
+    doorFrontX: 206,
+    mirrorX: 194,
+    mirrorY: 40,
+    hoodStartX: 224,
+    hoodEndX: 301,
+    factoryWing: 'nsx-flush',
+    headlight: 'sleek-projector',
+    taillight: 'flush-bar',
+    cues: { hasMidshipScoop: true },
+  },
+
+  // 17. 1994 Fiat Uno 70S (Boxy 90s Italian supermini hatchback)
+  'fiat-uno': {
+    id: 'fiat-uno',
+    spriteId: 'fiat-uno',
+    rearWheelX: 265,
+    frontWheelX: 676,
+    wheelY: 248,
+    wheelRadius: 52,
+    exhaustX: 204,
+    exhaustY: 257,
+    intercoolerX: 769,
+    intercoolerY: 233,
+    wingX: 205,
+    wingY: 98,
+    suppressTrunkWing: true,
+    rearX: 54,
+    frontX: 265,
+    upperProfile: [
+      [54, 48],
+      [62, 20],
+      [158, 19],
+      [196, 42],
+      [256, 50],
+      [265, 58],
+    ],
+    shoulderY: 54,
+    shoulderRakePx: 1,
+    rockerY: 84,
+    window: {
+      topY: 22,
+      bottomY: 46,
+      roofLeftX: 72,
+      roofRightX: 154,
+      baseLeftX: 64,
+      baseRightX: 190,
+      bPillarX: 120,
+    },
+    doorRearX: 120,
+    doorFrontX: 190,
+    mirrorX: 184,
+    mirrorY: 42,
+    hoodStartX: 196,
+    hoodEndX: 256,
+    factoryWing: 'none',
+    headlight: 'jdm-crystal',
+    taillight: 'jdm-tier',
+    cues: { hasSideMolding: true },
+  },
+
+  // 18. 2016 Fiat Fiorino 1.3 MultiJet (Compact Turkish street panel van with roof rails)
+  'fiat-fiorino': {
+    id: 'fiat-fiorino',
+    spriteId: 'fiat-fiorino',
+    rearWheelX: 286,
+    frontWheelX: 678,
+    wheelY: 254,
+    wheelRadius: 46,
+    exhaustX: 212,
+    exhaustY: 257,
+    intercoolerX: 765,
+    intercoolerY: 244,
+    wingX: 213,
+    wingY: 58,
+    suppressTrunkWing: true,
+    rearX: 57,
+    frontX: 262,
+    upperProfile: [
+      [57, 46],
+      [64, 18],
+      [172, 18],
+      [220, 46],
+      [254, 54],
+      [262, 62],
+    ],
+    shoulderY: 56,
+    shoulderRakePx: 1,
+    rockerY: 85,
+    window: {
+      topY: 24,
+      bottomY: 48,
+      roofLeftX: 156,
+      roofRightX: 176,
+      baseLeftX: 156,
+      baseRightX: 214,
+      bPillarX: 156,
+    },
+    doorRearX: 150,
+    doorFrontX: 218,
+    mirrorX: 204,
+    mirrorY: 44,
+    hoodStartX: 218,
+    hoodEndX: 256,
+    factoryWing: 'none',
+    headlight: 'jdm-crystal',
+    taillight: 'jdm-tier',
+    cues: { hasSideMolding: true },
+  },
+
+  // 19. 2014 Fiat Linea 1.4 T-Jet (4-door compact turbo sedan)
+  'fiat-linea': {
+    id: 'fiat-linea',
+    spriteId: 'fiat-linea',
+    rearWheelX: 282,
+    frontWheelX: 697,
+    wheelY: 242,
+    wheelRadius: 58,
+    exhaustX: 164,
+    exhaustY: 246,
+    intercoolerX: 811,
+    intercoolerY: 236,
+    wingX: 176,
+    wingY: 118,
+    rearX: 42,
+    frontX: 278,
+    upperProfile: [
+      [42, 46],
+      [64, 42],
+      [102, 20],
+      [168, 20],
+      [216, 44],
+      [268, 52],
+      [278, 60],
+    ],
+    shoulderY: 56,
+    shoulderRakePx: 2,
+    rockerY: 85,
+    window: {
+      topY: 23,
+      bottomY: 44,
+      roofLeftX: 102,
+      roofRightX: 164,
+      baseLeftX: 74,
+      baseRightX: 208,
+      bPillarX: 146,
+      rearDoorPillarX: 100,
+    },
+    doorRearX: 98,
+    doorMidX: 148,
+    doorFrontX: 208,
+    mirrorX: 196,
+    mirrorY: 40,
+    hoodStartX: 214,
+    hoodEndX: 270,
+    factoryWing: 'none',
+    headlight: 'sleek-projector',
+    taillight: 'flush-bar',
+    cues: { hasSideMolding: true },
+  },
+
+  // 20. 2018 Ford Transit 350L TDCi (High-roof RWD sleeper commercial van)
+  'ford-transit': {
+    id: 'ford-transit',
+    spriteId: 'ford-transit',
+    rearWheelX: 328,
+    frontWheelX: 696,
+    wheelY: 264,
+    wheelRadius: 36,
+    exhaustX: 191,
+    exhaustY: 262,
+    intercoolerX: 768,
+    intercoolerY: 247,
+    wingX: 208,
+    wingY: 49,
+    suppressTrunkWing: true,
+    rearX: 55,
+    frontX: 264,
+    upperProfile: [
+      [55, 42],
+      [60, 17],
+      [204, 17],
+      [238, 48],
+      [260, 56],
+      [264, 64],
+    ],
+    shoulderY: 64,
+    shoulderRakePx: 0,
+    rockerY: 86,
+    window: {
+      topY: 26,
+      bottomY: 52,
+      roofLeftX: 186,
+      roofRightX: 204,
+      baseLeftX: 186,
+      baseRightX: 232,
+      bPillarX: 186,
+    },
+    doorRearX: 182,
+    doorFrontX: 234,
+    mirrorX: 222,
+    mirrorY: 46,
+    hoodStartX: 234,
+    hoodEndX: 260,
+    factoryWing: 'none',
+    headlight: 'jdm-crystal',
+    taillight: 'jdm-tier',
+    cues: { hasSideMolding: true },
+  },
+
+  // 21. 2012 Opel Corsa D OPC (3-door hot hatch with aggressive aero & roof spoiler)
+  'opel-corsa': {
+    id: 'opel-corsa',
+    spriteId: 'opel-corsa',
+    rearWheelX: 263,
+    frontWheelX: 667,
+    wheelY: 245,
+    wheelRadius: 55,
+    exhaustX: 195,
+    exhaustY: 259,
+    intercoolerX: 775,
+    intercoolerY: 238,
+    wingX: 203,
+    wingY: 113,
+    suppressTrunkWing: true,
+    rearX: 54,
+    frontX: 266,
+    upperProfile: [
+      [54, 48],
+      [70, 22],
+      [158, 20],
+      [212, 44],
+      [256, 52],
+      [266, 60],
+    ],
+    shoulderY: 56,
+    shoulderRakePx: 3,
+    rockerY: 85,
+    window: {
+      topY: 23,
+      bottomY: 46,
+      roofLeftX: 84,
+      roofRightX: 158,
+      baseLeftX: 76,
+      baseRightX: 206,
+      bPillarX: 132,
+    },
+    doorRearX: 130,
+    doorFrontX: 204,
+    mirrorX: 194,
+    mirrorY: 42,
+    hoodStartX: 210,
+    hoodEndX: 258,
+    factoryWing: 'spoon-hatch',
+    headlight: 'sleek-projector',
+    taillight: 'flush-bar',
+    cues: { hasFenderVent: true },
+  },
+
+  // 22. 2008 Honda Civic FD2 Type-R (4-door JDM K20A track sedan with tall Type-R wing)
+  'civic-fd2': {
+    id: 'civic-fd2',
+    spriteId: 'civic-fd2',
+    rearWheelX: 250,
+    frontWheelX: 712,
+    wheelY: 241,
+    wheelRadius: 59,
+    exhaustX: 142,
+    exhaustY: 255,
+    intercoolerX: 832,
+    intercoolerY: 246,
+    wingX: 156,
+    wingY: 118,
+    rearX: 34,
+    frontX: 286,
+    upperProfile: [
+      [34, 46],
+      [54, 42],
+      [96, 20],
+      [164, 20],
+      [218, 44],
+      [274, 52],
+      [286, 60],
+    ],
+    shoulderY: 56,
+    shoulderRakePx: 3,
+    rockerY: 85,
+    window: {
+      topY: 23,
+      bottomY: 44,
+      roofLeftX: 98,
+      roofRightX: 162,
+      baseLeftX: 72,
+      baseRightX: 212,
+      bPillarX: 140,
+      rearDoorPillarX: 94,
+    },
+    doorRearX: 92,
+    doorMidX: 142,
+    doorFrontX: 210,
+    mirrorX: 196,
+    mirrorY: 40,
+    hoodStartX: 216,
+    hoodEndX: 278,
+    factoryWing: 'tegra-blade',
+    headlight: 'sleek-projector',
+    taillight: 'flush-bar',
+    cues: { hasSideMolding: true },
+  },
+};

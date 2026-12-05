@@ -1,0 +1,639 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { soundEngine } from './audio/SoundEngine';
+import { DealershipScreen } from './components/DealershipScreen';
+import { GarageScreen } from './components/GarageScreen';
+import { HighwayScreen } from './components/HighwayScreen';
+import { RaceScreen } from './components/RaceScreen';
+import { RecordsModal } from './components/RecordsModal';
+import { TuningAndDynoScreen } from './components/TuningAndDynoScreen';
+import { CAREER_BOSSES, cloneCarForGarage } from './data/careerBosses';
+import {
+  calculateCarResaleValue,
+  createInitialUsedMarketState,
+  DEALERSHIP_CARS,
+  generateUsedCarPool,
+  USED_MARKET_MANUAL_REFRESH_COST,
+  USED_MARKET_REFRESH_RACES,
+} from './data/dealershipCars';
+import { createInitialPlayerState } from './data/starterData';
+import { QUARTER_MILE_METERS } from './engine/DragPhysicsEngine';
+import {
+  computeCarPerformance,
+  getClassBadgeTheme,
+} from './engine/PerformanceCalculator';
+import {
+  clearSavedPlayerState,
+  loadPlayerState,
+  savePlayerState,
+} from './utils/storage';
+import type {
+  Car,
+  CarVisualConfig,
+  DealershipCarListing,
+  GearboxSpec,
+  PaintColorId,
+  PartCategory,
+  PlayerState,
+  RaceSummaryResult,
+  ScreenType,
+  ShopPart,
+  UsedCarListing,
+} from './types/game';
+
+const NAV_TABS: Array<{ id: ScreenType; label: string }> = [
+  { id: 'garage', label: 'GARAJ' },
+  { id: 'dealership', label: 'GALERİ' },
+  { id: 'race', label: 'YARIŞ (1/4 MİL)' },
+  { id: 'highway', label: 'OTOBAN' },
+  { id: 'tuning', label: 'AYARLAR / DYNO' },
+];
+
+const TOTAL_GARAGE_SLOTS =
+  1 +
+  CAREER_BOSSES.filter((boss) => boss.hasPinkSlip).length +
+  DEALERSHIP_CARS.length;
+
+function formatCash(amount: number): string {
+  return `${amount.toLocaleString('tr-TR')} $`;
+}
+
+function withRecalculatedRating(car: Car): Car {
+  const perf = computeCarPerformance(car);
+  return {
+    ...car,
+    performanceClass: perf.performanceClass,
+    performanceRating: perf.performanceRating,
+  };
+}
+
+export default function App() {
+  const [player, setPlayer] = useState<PlayerState>(() => loadPlayerState());
+  const [activeScreen, setActiveScreen] = useState<ScreenType>('garage');
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false);
+
+  // Persist PlayerState automatically to localStorage whenever it changes
+  useEffect(() => {
+    savePlayerState(player);
+  }, [player]);
+
+  // Keep Web Audio master mute synchronized with PlayerState.soundEnabled
+  useEffect(() => {
+    soundEngine.setEnabled(player.soundEnabled);
+  }, [player.soundEnabled]);
+
+  // Unlock AudioContext cleanly on first user interaction anywhere in the app
+  useEffect(() => {
+    const unlockOnce = () => {
+      soundEngine.unlock();
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+    window.addEventListener('pointerdown', unlockOnce);
+    window.addEventListener('keydown', unlockOnce);
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+  }, []);
+
+  const activeCar: Car = useMemo(() => {
+    const found = player.garageCars.find((c) => c.id === player.activeCarId);
+    return found ?? player.garageCars[0];
+  }, [player]);
+
+  const activePerf = useMemo(() => computeCarPerformance(activeCar), [activeCar]);
+  const badgeTheme = getClassBadgeTheme(activePerf.performanceClass);
+
+  const handleToggleSound = useCallback(() => {
+    soundEngine.unlock();
+    setPlayer((prev) => ({
+      ...prev,
+      soundEnabled: !prev.soundEnabled,
+    }));
+  }, []);
+
+  const handleSelectCar = useCallback((carId: string) => {
+    setPlayer((prev) => {
+      if (!prev.garageCars.some((c) => c.id === carId)) return prev;
+      return {
+        ...prev,
+        activeCarId: carId,
+      };
+    });
+  }, []);
+
+  const handleSelectCarAndGoGarage = useCallback((carId: string) => {
+    setPlayer((prev) => {
+      if (!prev.garageCars.some((c) => c.id === carId)) return prev;
+      return {
+        ...prev,
+        activeCarId: carId,
+      };
+    });
+    setActiveScreen('garage');
+  }, []);
+
+  const handleBuyNewCar = useCallback(
+    (
+      listing: DealershipCarListing,
+      paintColorId: PaintColorId,
+      tradeInCarId?: string
+    ) => {
+      setPlayer((prev) => {
+        const alreadyOwned = prev.garageCars.some((c) => c.id === listing.car.id);
+        if (alreadyOwned) return prev;
+
+        const tradeInCar = tradeInCarId
+          ? prev.garageCars.find((c) => c.id === tradeInCarId)
+          : undefined;
+        const tradeInCredit = tradeInCar
+          ? calculateCarResaleValue(tradeInCar).resaleValue
+          : 0;
+        const nextCash = prev.cash + tradeInCredit - listing.price;
+        if (nextCash < 0) return prev;
+
+        const cloned = cloneCarForGarage(listing.car);
+        const purchased = withRecalculatedRating({
+          ...cloned,
+          baseValue: listing.price,
+          visual: {
+            ...cloned.visual,
+            paintColorId,
+          },
+        });
+
+        const remainingCars = tradeInCar
+          ? prev.garageCars.filter((c) => c.id !== tradeInCar.id)
+          : prev.garageCars;
+
+        return {
+          ...prev,
+          cash: Math.round(nextCash),
+          activeCarId: purchased.id,
+          garageCars: [...remainingCars, purchased],
+        };
+      });
+    },
+    []
+  );
+
+  const handleBuyUsedCar = useCallback(
+    (listing: UsedCarListing, tradeInCarId?: string) => {
+      setPlayer((prev) => {
+        const market = prev.usedMarket ?? createInitialUsedMarketState(1);
+        const existsInLot = market.listings.some((u) => u.id === listing.id);
+        if (!existsInLot) return prev;
+
+        const tradeInCar = tradeInCarId
+          ? prev.garageCars.find((c) => c.id === tradeInCarId)
+          : undefined;
+        const tradeInCredit = tradeInCar
+          ? calculateCarResaleValue(tradeInCar).resaleValue
+          : 0;
+        const nextCash = prev.cash + tradeInCredit - listing.price;
+        if (nextCash < 0) return prev;
+
+        const purchased = withRecalculatedRating({
+          ...cloneCarForGarage(listing.car),
+          baseValue: listing.price,
+        });
+
+        const remainingCars = tradeInCar
+          ? prev.garageCars.filter((c) => c.id !== tradeInCar.id)
+          : prev.garageCars;
+
+        return {
+          ...prev,
+          cash: Math.round(nextCash),
+          activeCarId: purchased.id,
+          garageCars: [...remainingCars, purchased],
+          usedMarket: {
+            ...market,
+            listings: market.listings.filter((u) => u.id !== listing.id),
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const handleRefreshUsedMarket = useCallback(() => {
+    setPlayer((prev) => {
+      if (prev.cash < USED_MARKET_MANUAL_REFRESH_COST) return prev;
+      const current = prev.usedMarket ?? createInitialUsedMarketState(1);
+      const nextSeed = current.generationSeed + 1;
+      return {
+        ...prev,
+        cash: prev.cash - USED_MARKET_MANUAL_REFRESH_COST,
+        usedMarket: {
+          listings: generateUsedCarPool(nextSeed),
+          racesUntilRefresh: USED_MARKET_REFRESH_RACES,
+          generationSeed: nextSeed,
+        },
+      };
+    });
+  }, []);
+
+  const handleSellCar = useCallback((carId: string) => {
+    setPlayer((prev) => {
+      if (prev.garageCars.length <= 1) return prev;
+      const target = prev.garageCars.find((c) => c.id === carId);
+      if (!target) return prev;
+
+      const appraisal = calculateCarResaleValue(target);
+      const remaining = prev.garageCars.filter((c) => c.id !== carId);
+      const nextActiveId =
+        prev.activeCarId === carId ? remaining[0].id : prev.activeCarId;
+
+      return {
+        ...prev,
+        cash: prev.cash + appraisal.resaleValue,
+        activeCarId: nextActiveId,
+        garageCars: remaining,
+      };
+    });
+  }, []);
+
+  const handleAddCash = useCallback((amount: number) => {
+    if (amount <= 0) return;
+    setPlayer((prev) => ({
+      ...prev,
+      cash: prev.cash + Math.round(amount),
+    }));
+  }, []);
+
+  const handleRenameCar = useCallback((newName: string) => {
+    setPlayer((prev) => ({
+      ...prev,
+      garageCars: prev.garageCars.map((c) =>
+        c.id === prev.activeCarId ? { ...c, name: newName } : c
+      ),
+    }));
+  }, []);
+
+  const handleSaveLivery = useCallback((liveryPixels: Record<string, string>) => {
+    setPlayer((prev) => ({
+      ...prev,
+      garageCars: prev.garageCars.map((c) =>
+        c.id === prev.activeCarId
+          ? {
+              ...c,
+              liveryPixels:
+                Object.keys(liveryPixels).length > 0 ? { ...liveryPixels } : undefined,
+            }
+          : c
+      ),
+    }));
+  }, []);
+
+  const handleUpdateCarVisual = useCallback((patch: Partial<CarVisualConfig>) => {
+    setPlayer((prev) => ({
+      ...prev,
+      garageCars: prev.garageCars.map((c) =>
+        c.id === prev.activeCarId
+          ? {
+              ...c,
+              visual: {
+                ...c.visual,
+                ...patch,
+              },
+            }
+          : c
+      ),
+    }));
+  }, []);
+
+  const handleBuyPart = useCallback((part: ShopPart) => {
+    setPlayer((prev) => {
+      const targetCar = prev.garageCars.find((c) => c.id === prev.activeCarId);
+      if (!targetCar) return prev;
+      const alreadyOwned =
+        part.price === 0 || targetCar.ownedPartIds.includes(part.id);
+      if (alreadyOwned || prev.cash < part.price) return prev;
+
+      const updatedCar = withRecalculatedRating({
+        ...targetCar,
+        ownedPartIds: [...targetCar.ownedPartIds, part.id],
+        equippedPartIds: {
+          ...targetCar.equippedPartIds,
+          [part.category]: part.id,
+        },
+      });
+
+      return {
+        ...prev,
+        cash: prev.cash - part.price,
+        garageCars: prev.garageCars.map((c) =>
+          c.id === prev.activeCarId ? updatedCar : c
+        ),
+      };
+    });
+  }, []);
+
+  const handleEquipPart = useCallback((category: PartCategory, partId: string) => {
+    setPlayer((prev) => ({
+      ...prev,
+      garageCars: prev.garageCars.map((c) => {
+        if (c.id !== prev.activeCarId) return c;
+        return withRecalculatedRating({
+          ...c,
+          equippedPartIds: {
+            ...c.equippedPartIds,
+            [category]: partId,
+          },
+        });
+      }),
+    }));
+  }, []);
+
+  const handleUpdateGearbox = useCallback((patch: Partial<GearboxSpec>) => {
+    setPlayer((prev) => ({
+      ...prev,
+      garageCars: prev.garageCars.map((c) =>
+        c.id === prev.activeCarId
+          ? {
+              ...c,
+              gearbox: {
+                ...c.gearbox,
+                ...patch,
+              },
+            }
+          : c
+      ),
+    }));
+  }, []);
+
+  const handleRaceComplete = useCallback((result: RaceSummaryResult) => {
+    setPlayer((prev) => {
+      const bestEt =
+        result.distanceM === QUARTER_MILE_METERS
+          ? prev.stats.bestQuarterMileSec === null
+            ? result.playerEtSec
+            : Math.min(prev.stats.bestQuarterMileSec, result.playerEtSec)
+          : prev.stats.bestQuarterMileSec;
+
+      const nextDefeatedBossIds =
+        result.won &&
+        result.bossId &&
+        !prev.defeatedBossIds.includes(result.bossId)
+          ? [...prev.defeatedBossIds, result.bossId]
+          : prev.defeatedBossIds;
+
+      const shouldAddPinkSlip =
+        result.won &&
+        result.pinkSlipCar &&
+        !prev.garageCars.some((c) => c.id === result.pinkSlipCar!.id);
+
+      const nextGarageCars = shouldAddPinkSlip
+        ? [...prev.garageCars, withRecalculatedRating(result.pinkSlipCar!)]
+        : prev.garageCars;
+
+      // Rotate the Used & Project Car Market automatically every 3 completed races
+      const currentMarket = prev.usedMarket ?? createInitialUsedMarketState(1);
+      const remainingRaces = currentMarket.racesUntilRefresh - 1;
+      const nextUsedMarket =
+        remainingRaces <= 0
+          ? {
+              listings: generateUsedCarPool(currentMarket.generationSeed + 1),
+              racesUntilRefresh: USED_MARKET_REFRESH_RACES,
+              generationSeed: currentMarket.generationSeed + 1,
+            }
+          : {
+              ...currentMarket,
+              racesUntilRefresh: remainingRaces,
+            };
+
+      return {
+        ...prev,
+        cash: prev.cash + result.rewardCash,
+        garageCars: nextGarageCars,
+        defeatedBossIds: nextDefeatedBossIds,
+        usedMarket: nextUsedMarket,
+        stats: {
+          racesRun: prev.stats.racesRun + 1,
+          wins: prev.stats.wins + (result.won ? 1 : 0),
+          bestQuarterMileSec: bestEt,
+          topSpeedKmh: Math.max(prev.stats.topSpeedKmh, result.playerTrapSpeedKmh),
+          tournamentsWon:
+            prev.stats.tournamentsWon + (result.tournamentChampion ? 1 : 0),
+        },
+      };
+    });
+  }, []);
+
+  const handleConfirmResetSave = useCallback(() => {
+    soundEngine.stopEngine();
+    clearSavedPlayerState();
+    const fresh = {
+      ...createInitialPlayerState(),
+      usedMarket: createInitialUsedMarketState(1),
+    };
+    setPlayer(fresh);
+    setActiveScreen('garage');
+    setResetConfirmOpen(false);
+  }, []);
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#0a0c10] text-slate-100">
+      {/* Sleek Motorsport Telemetry Top HUD Bar (Turkish UI) */}
+      <header className="sticky top-0 z-20 border-b border-[#2a3242] bg-[#0e1118]/95 shadow-[0_6px_24px_rgba(0,0,0,0.65)] backdrop-blur-md">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-3 py-2">
+          {/* Left: Brand + Active Car Identity + Dynamic Performance Class Badge */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2.5 border-r border-[#242c3b] pr-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-[3px] border border-amber-500/70 bg-amber-500/10 font-pixel-display text-[10px] text-amber-400">
+                PD
+              </div>
+              <div className="leading-none">
+                <div className="font-pixel-display text-xs tracking-wider text-slate-100">
+                  PİKSEL DRAG
+                </div>
+                <div className="mt-1 text-[9px] font-semibold tracking-[0.16em] text-amber-500">
+                  TELEMETRİ SİMÜLASYONU
+                </div>
+              </div>
+            </div>
+
+            {/* Active Car Name & Dynamic Class Badge */}
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`flex items-center overflow-hidden rounded-[3px] border bg-[#0a0c10] ${badgeTheme.borderClass}`}
+              >
+                <span
+                  className={`px-2 py-1 font-mono text-xs font-bold text-slate-950 ${badgeTheme.bgClass}`}
+                >
+                  {activePerf.performanceClass}
+                </span>
+                <span className={`px-2 py-1 font-mono text-xs font-bold ${badgeTheme.textClass}`}>
+                  {activePerf.performanceRating}
+                </span>
+              </div>
+
+              <div className="font-pixel text-xs text-slate-100 sm:text-sm">
+                {activeCar.name}
+              </div>
+            </div>
+          </div>
+
+          {/* Center: Navigation Tabs (GARAJ, GALERİ, YARIŞ, OTOBAN, AYARLAR / DYNO) */}
+          <nav
+            aria-label="Ana Menü"
+            className="order-3 flex w-full flex-wrap items-center gap-1 xl:order-2 xl:w-auto"
+          >
+            {NAV_TABS.map((tab) => {
+              const isActive = activeScreen === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveScreen(tab.id)}
+                  className={`pixel-btn flex-1 px-3 py-1.5 font-pixel text-[11px] tracking-wider xl:flex-none ${
+                    isActive
+                      ? 'border-amber-500/90 bg-amber-500/15 text-amber-400'
+                      : 'bg-[#141821] text-slate-300 hover:bg-[#1b212e] hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right: Records, Audio Toggle, Cash & Reset Save */}
+          <div className="order-2 flex flex-wrap items-center gap-1.5 xl:order-3">
+            <button
+              type="button"
+              onClick={() => setRecordsOpen(true)}
+              className="pixel-btn bg-[#141821] px-2.5 py-1.5 font-pixel text-[11px] text-slate-200 hover:border-amber-500/70 hover:text-amber-300"
+            >
+              REKORLAR
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              className={`pixel-btn px-2.5 py-1.5 font-pixel text-[11px] ${
+                player.soundEnabled
+                  ? 'border-sky-500/60 bg-sky-950/40 text-sky-300'
+                  : 'border-[#2a3242] bg-[#11141b] text-slate-500 hover:text-slate-300'
+              }`}
+            >
+              SES: {player.soundEnabled ? 'AÇIK' : 'KAPALI'}
+            </button>
+
+            <div className="pixel-inset flex items-center gap-2 border-emerald-500/30 px-3 py-1.5">
+              <span className="text-[9px] font-semibold tracking-wider text-slate-400">
+                BAKİYE
+              </span>
+              <span className="font-mono text-xs font-bold text-emerald-400">
+                {formatCash(player.cash)}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setResetConfirmOpen(true)}
+              className="pixel-btn bg-[#141821] px-2.5 py-1.5 font-pixel text-[11px] text-slate-400 hover:border-rose-500/70 hover:text-rose-300"
+            >
+              Kayıt Sıfırla
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <main className="flex min-h-0 flex-1 flex-col">
+        {activeScreen === 'garage' && (
+          <GarageScreen
+            car={activeCar}
+            garageCars={player.garageCars}
+            totalGarageSlots={TOTAL_GARAGE_SLOTS}
+            cash={player.cash}
+            onSelectCar={handleSelectCar}
+            onRenameCar={handleRenameCar}
+            onSaveLivery={handleSaveLivery}
+            onUpdateVisual={handleUpdateCarVisual}
+            onBuyPart={handleBuyPart}
+            onEquipPart={handleEquipPart}
+            onGoToRace={() => setActiveScreen('race')}
+          />
+        )}
+
+        {activeScreen === 'dealership' && (
+          <DealershipScreen
+            cash={player.cash}
+            activeCar={activeCar}
+            garageCars={player.garageCars}
+            usedMarket={player.usedMarket ?? createInitialUsedMarketState(1)}
+            onBuyNewCar={handleBuyNewCar}
+            onBuyUsedCar={handleBuyUsedCar}
+            onRefreshUsedMarket={handleRefreshUsedMarket}
+            onSellCar={handleSellCar}
+            onSelectCarAndGoGarage={handleSelectCarAndGoGarage}
+          />
+        )}
+
+        {activeScreen === 'race' && (
+          <RaceScreen
+            car={activeCar}
+            garageCars={player.garageCars}
+            defeatedBossIds={player.defeatedBossIds}
+            onRaceComplete={handleRaceComplete}
+            onReturnGarage={() => setActiveScreen('garage')}
+          />
+        )}
+
+        {activeScreen === 'highway' && (
+          <HighwayScreen car={activeCar} onAddCash={handleAddCash} />
+        )}
+
+        {activeScreen === 'tuning' && (
+          <TuningAndDynoScreen
+            car={activeCar}
+            onUpdateGearbox={handleUpdateGearbox}
+          />
+        )}
+      </main>
+
+      {/* Career Records Modal */}
+      {recordsOpen && (
+        <RecordsModal
+          player={player}
+          totalGarageSlots={TOTAL_GARAGE_SLOTS}
+          onClose={() => setRecordsOpen(false)}
+        />
+      )}
+
+      {/* Safe Save-Reset Confirmation Modal */}
+      {resetConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-[2px]">
+          <div className="pixel-panel w-full max-w-md space-y-4 border-rose-500 p-5">
+            <h2 className="font-pixel text-base text-rose-400">KAYIT SIFIRLAMA ONAYI</h2>
+            <p className="text-xs leading-relaxed text-slate-300">
+              Tüm bakiyen, satın aldığın parçalar, galeri ve pembe kağıt araçların,
+              şanzıman ayarların ve turnuva/kariyer ilerlemen kalıcı olarak silinecek ve
+              oyun başa dönecek. Devam etmek istiyor musun?
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setResetConfirmOpen(false)}
+                className="pixel-btn bg-[#182032] px-4 py-2 font-pixel text-xs text-slate-200 hover:border-slate-400"
+              >
+                VAZGEÇ
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmResetSave}
+                className="pixel-btn border-rose-400 bg-rose-600 px-4 py-2 font-pixel text-xs text-white hover:bg-rose-500"
+              >
+                EVET, SIFIRLA
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

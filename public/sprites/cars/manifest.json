@@ -1,0 +1,154 @@
+{
+  "charger-rt": {
+    "modelId": "charger-rt",
+    "spritePath": "./sprites/cars/charger-rt.png",
+    "rearWheelX": 251,
+    "frontWheelX": 752,
+    "wheelY": 239,
+    "wheelRadius": 61
+  },
+  "stuttgart-930": {
+    "modelId": "stuttgart-930",
+    "spritePath": "./sprites/cars/stuttgart-930.png",
+    "rearWheelX": 286,
+    "frontWheelX": 706,
+    "wheelY": 237,
+    "wheelRadius": 63
+  },
+  "mustang-fox": {
+    "modelId": "mustang-fox",
+    "spritePath": "./sprites/cars/mustang-fox.png",
+    "rearWheelX": 262,
+    "frontWheelX": 705,
+    "wheelY": 238,
+    "wheelRadius": 62
+  },
+  "bimmer-e30": {
+    "modelId": "bimmer-e30",
+    "spritePath": "./sprites/cars/bimmer-e30.png",
+    "rearWheelX": 270,
+    "frontWheelX": 723,
+    "wheelY": 241,
+    "wheelRadius": 59
+  },
+  "civic-hatch": {
+    "modelId": "civic-hatch",
+    "spritePath": "./sprites/cars/civic-hatch.png",
+    "rearWheelX": 256,
+    "frontWheelX": 687,
+    "wheelY": 244,
+    "wheelRadius": 56
+  },
+  "fiat-uno": {
+    "modelId": "fiat-uno",
+    "spritePath": "./sprites/cars/fiat-uno.png",
+    "rearWheelX": 265,
+    "frontWheelX": 676,
+    "wheelY": 248,
+    "wheelRadius": 52
+  },
+  "kanjo-coupe": {
+    "modelId": "kanjo-coupe",
+    "spritePath": "./sprites/cars/kanjo-coupe.png",
+    "rearWheelX": 263,
+    "frontWheelX": 711,
+    "wheelY": 246,
+    "wheelRadius": 54
+  },
+  "skyline-r32": {
+    "modelId": "skyline-r32",
+    "spritePath": "./sprites/cars/skyline-r32.png",
+    "rearWheelX": 258,
+    "frontWheelX": 707,
+    "wheelY": 238,
+    "wheelRadius": 62
+  },
+  "supra-mk4": {
+    "modelId": "supra-mk4",
+    "spritePath": "./sprites/cars/supra-mk4.png",
+    "rearWheelX": 262,
+    "frontWheelX": 720,
+    "wheelY": 236,
+    "wheelRadius": 64
+  },
+  "rx7-fd": {
+    "modelId": "rx7-fd",
+    "spritePath": "./sprites/cars/rx7-fd.png",
+    "rearWheelX": 246,
+    "frontWheelX": 736,
+    "wheelY": 235,
+    "wheelRadius": 65
+  },
+  "silvia-s15": {
+    "modelId": "silvia-s15",
+    "spritePath": "./sprites/cars/silvia-s15.png",
+    "rearWheelX": 242,
+    "frontWheelX": 729,
+    "wheelY": 235,
+    "wheelRadius": 65
+  },
+  "bimmer-e46": {
+    "modelId": "bimmer-e46",
+    "spritePath": "./sprites/cars/bimmer-e46.png",
+    "rearWheelX": 255,
+    "frontWheelX": 745,
+    "wheelY": 237,
+    "wheelRadius": 63
+  },
+  "evo-vii": {
+    "modelId": "evo-vii",
+    "spritePath": "./sprites/cars/evo-vii.png",
+    "rearWheelX": 270,
+    "frontWheelX": 686,
+    "wheelY": 244,
+    "wheelRadius": 56
+  },
+  "nsx-r": {
+    "modelId": "nsx-r",
+    "spritePath": "./sprites/cars/nsx-r.png",
+    "rearWheelX": 219,
+    "frontWheelX": 734,
+    "wheelY": 235,
+    "wheelRadius": 65
+  },
+  "civic-fd2": {
+    "modelId": "civic-fd2",
+    "spritePath": "./sprites/cars/civic-fd2.png",
+    "rearWheelX": 250,
+    "frontWheelX": 712,
+    "wheelY": 241,
+    "wheelRadius": 59
+  },
+  "fiat-fiorino": {
+    "modelId": "fiat-fiorino",
+    "spritePath": "./sprites/cars/fiat-fiorino.png",
+    "rearWheelX": 286,
+    "frontWheelX": 678,
+    "wheelY": 254,
+    "wheelRadius": 46
+  },
+  "fiat-linea": {
+    "modelId": "fiat-linea",
+    "spritePath": "./sprites/cars/fiat-linea.png",
+    "rearWheelX": 282,
+    "frontWheelX": 697,
+    "wheelY": 242,
+    "wheelRadius": 58
+  },
+  "ford-transit": {
+    "modelId": "ford-transit",
+    "spritePath": "./sprites/cars/ford-transit.png",
+    "rearWheelX": 328,
+    "frontWheelX": 696,
+    "wheelY": 264,
+    "wheelRadius": 36
+  },
+  "opel-corsa": {
+    "modelId": "opel-corsa",
+    "spritePath": "./sprites/cars/opel-corsa.png",
+    "rearWheelX": 263,
+    "frontWheelX": 667,
+    "wheelY": 245,
+    "wheelRadius": 55
+  }
+}

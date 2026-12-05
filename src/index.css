@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono-hud: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-logo-pixel: 'Silkscreen', 'JetBrains Mono', monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #0a0c10;
+    color: #e2e8f0;
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Crisp motorsport engineering typography (effortless Turkish legibility + tabular numerals) */
+.font-pixel {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-pixel-display {
+  font-family: var(--font-logo-pixel);
+  letter-spacing: 0.05em;
+}
+
+.font-mono {
+  font-family: var(--font-mono-hud);
+  font-variant-numeric: tabular-nums;
+}
+
+.pixel-canvas {
+  image-rendering: auto;
+}
+
+.no-scrollbar,
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar,
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Sleek MoTeC / Gran Turismo carbon-glass panel with subtle 1px hairline metallic border */
+.pixel-panel {
+  background: linear-gradient(180deg, rgba(20, 24, 33, 0.94) 0%, rgba(13, 16, 23, 0.96) 100%);
+  border: 1px solid #2a3242;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 10px 28px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(10px);
+}
+
+.pixel-inset {
+  background-color: rgba(10, 12, 16, 0.85);
+  border: 1px solid #222938;
+  border-radius: 3px;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.pixel-btn {
+  border: 1px solid #2e3748;
+  border-radius: 3px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 90ms ease;
+}
+
+.pixel-btn:hover:not(:disabled) {
+  border-color: #475569;
+}
+
+.pixel-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* Precision motorsport range slider */
+input[type='range'].pixel-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  background: #161b26;
+  border: 1px solid #2a3242;
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type='range'].pixel-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 18px;
+  background: #f59e0b;
+  border: 1px solid #fde68a;
+  border-radius: 2px;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+  cursor: pointer;
+}
+
+input[type='range'].pixel-slider::-moz-range-thumb {
+  width: 14px;
+  height: 18px;
+  border-radius: 2px;
+  background: #f59e0b;
+  border: 1px solid #fde68a;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+  cursor: pointer;
+}
