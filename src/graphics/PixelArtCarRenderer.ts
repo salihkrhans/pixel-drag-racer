@@ -1201,7 +1201,7 @@ export class PixelArtCarRenderer {
     caliperColor: string,
     angleRad: number,
     isFront: boolean,
-    spinSpeedRadSec = 0
+    _spinSpeedRadSec = 0
   ): void {
     const preset = WHEEL_PRESET_MAP[wheelStyle] ?? {
       rimHex: '#cbd5e1',
@@ -1209,10 +1209,10 @@ export class PixelArtCarRenderer {
       accentHex: '#f1f5f9',
     };
     const r = radius;
-    const rimOuterR = r * 0.72;
-    const rimInnerR = r * 0.625;
-    const rotorOuterR = r * 0.58;
-    const rotorHatR = r * 0.25;
+    const rimOuterR = r * 0.56;
+    const rimInnerR = r * 0.52;
+    const rotorOuterR = r * 0.50;
+    const rotorHatR = r * 0.21;
 
     ctx.save();
 
@@ -1336,71 +1336,32 @@ export class PixelArtCarRenderer {
       ctx,
       cx,
       cy,
-      r * 0.36,
-      r * 0.61,
+      r * 0.27,
+      r * 0.50,
       calStart,
       calEnd,
       caliperColor
     );
 
-    // 5. 3D Shaded Rotating Forged Wheel Spokes (clipped strictly inside inner rim radius * 0.78)
+    // 5. 3D Shaded Rotating Forged Wheel Spokes (clipped strictly inside inner rim radius * 0.56)
     ctx.save();
     ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.78, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r * 0.56, 0, Math.PI * 2);
     ctx.clip();
 
+    const spokeR = r * 0.84;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(angleRad);
     if (wheelStyle === 'te37-6spoke') {
-      this.drawSpokesTE37Hd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
+      this.drawSpokesTE37Hd(ctx, spokeR, preset.rimHex, preset.spokeHex, preset.accentHex);
     } else if (wheelStyle === 'bbs-mesh') {
-      this.drawSpokesBBSMeshHd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
+      this.drawSpokesBBSMeshHd(ctx, spokeR, preset.rimHex, preset.spokeHex, preset.accentHex);
     } else if (wheelStyle === 'deep-5spoke') {
-      this.drawSpokesDeep5Hd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
+      this.drawSpokesDeep5Hd(ctx, spokeR, preset.rimHex, preset.spokeHex, preset.accentHex);
     } else {
       // Stock OEM multi-spoke alloy wheel face fallback
-      this.drawSpokesTE37Hd(ctx, r, '#e2e8f0', '#94a3b8', '#ffffff');
-    }
-
-    // Crisp rotating multi-lug center hub, valve-stem glint & speed-dependent rotational spoke-blur arc
-    if (Math.abs(angleRad) > 0.001) {
-      const hubBoltR = r * 0.135;
-      const lugDotR = Math.max(1.3, r * 0.026);
-      for (let i = 0; i < 5; i++) {
-        const a = (i * Math.PI * 2) / 5;
-        ctx.fillStyle = i === 0 ? '#f8fafc' : '#cbd5e1';
-        ctx.beginPath();
-        ctx.arc(Math.cos(a) * hubBoltR, Math.sin(a) * hubBoltR, lugDotR, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Asymmetric forged rim-barrel specular valve-stem notch so rotation reads at any speed
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-      ctx.beginPath();
-      ctx.arc(rimInnerR * 0.9, 0, Math.max(1.6, r * 0.034), 0, Math.PI * 2);
-      ctx.fill();
-
-      // Speed-dependent rotational spoke-blur & cross-drilled rotor glint arcs
-      const blurStrength = Math.max(
-        0.14,
-        Math.min(0.65, Math.abs(spinSpeedRadSec) / 28)
-      );
-      const blurArcSpan = 0.28 + blurStrength * 0.55;
-      for (let k = 0; k < 3; k++) {
-        const baseA = (k * Math.PI * 2) / 3;
-        ctx.strokeStyle = `rgba(241, 245, 249, ${(0.22 + blurStrength * 0.35).toFixed(2)})`;
-        ctx.lineWidth = Math.max(2, r * 0.055);
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.48, baseA, baseA + blurArcSpan);
-        ctx.stroke();
-
-        ctx.strokeStyle = `rgba(148, 163, 184, ${(0.18 + blurStrength * 0.28).toFixed(2)})`;
-        ctx.lineWidth = Math.max(1.5, r * 0.04);
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.33, baseA + 0.4, baseA + 0.4 + blurArcSpan * 0.75);
-        ctx.stroke();
-      }
+      this.drawSpokesTE37Hd(ctx, spokeR, '#e2e8f0', '#94a3b8', '#ffffff');
     }
     ctx.restore();
     ctx.restore();
@@ -1424,7 +1385,8 @@ export class PixelArtCarRenderer {
    * Renders an opaque cross-drilled rotor backing + stationary colored brake caliper +
    * high-contrast rotating 3D alloy spokes, central hub cap, 5 lug nuts, asymmetric
    * bright rim valve glint, and speed-dependent rotational blur arcs strictly clipped
-   * inside (cx, cy, radius * 0.76) for ALL wheel styles (including stock OEM).
+   * inside the exact metal alloy inner rim (cx, cy, radius * 0.56), leaving the rubber
+   * tire sidewall (0.57–1.00 * wheelRadius) completely untouched.
    */
   private drawDynamicWheelFaceOverlayHd(
     ctx: CanvasRenderingContext2D,
@@ -1437,29 +1399,36 @@ export class PixelArtCarRenderer {
     isFront: boolean,
     spinSpeedRadSec = 0
   ): void {
+    const isStockStyle = (wheelStyle as string) === 'stock';
+    // Stationary stock cars keep their crisp factory-fitted HD OEM rim untouched
+    if (isStockStyle && Math.abs(spinSpeedRadSec) < 0.02) {
+      return;
+    }
+
     const preset = WHEEL_PRESET_MAP[wheelStyle] ?? {
       rimHex: '#e2e8f0',
       spokeHex: '#94a3b8',
       accentHex: '#ffffff',
     };
     const r = radius;
-    const clipR = r * 0.76;
-    const rimOuterR = r * 0.74;
-    const rimInnerR = r * 0.64;
-    const rotorOuterR = r * 0.59;
-    const rotorHatR = r * 0.24;
+    const clipR = r * 0.56;
+    const rimOuterR = r * 0.56;
+    const rimInnerR = r * 0.53;
+    const rotorOuterR = r * 0.52;
+    const rotorHatR = r * 0.19;
+    const spokeR = r * 0.84; // scales spoke tips cleanly to 0.533 * r inside the 0.56 * r rim
 
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
     ctx.filter = 'none';
     ctx.globalAlpha = 1;
 
-    // Strictly clip inside inner wheel rim circle so paint/fenders/trim are untouched
+    // Strictly clip inside inner alloy rim circle (0.56 * wheelRadius) so tire sidewall & fenders are untouched
     ctx.beginPath();
     ctx.arc(cx, cy, clipR, 0, Math.PI * 2);
     ctx.clip();
 
-    // 1. Solid opaque dark-metallic wheel barrel + cross-drilled rotor backing disc
+    // 1. Solid opaque dark-metallic wheel barrel + cross-drilled rotor backing disc (0.52 * r)
     const barrelGrad = ctx.createRadialGradient(
       cx - clipR * 0.12,
       cy - clipR * 0.16,
@@ -1478,8 +1447,8 @@ export class PixelArtCarRenderer {
 
     // Cross-drilled ventilated steel rotor surface
     const rotorGrad = ctx.createRadialGradient(
-      cx - rotorOuterR * 0.18,
-      cy - rotorOuterR * 0.18,
+      cx - rotorOuterR * 0.16,
+      cy - rotorOuterR * 0.16,
       rotorHatR,
       cx,
       cy,
@@ -1501,12 +1470,12 @@ export class PixelArtCarRenderer {
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
       ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = Math.max(1.2, r * 0.025);
+      ctx.lineWidth = Math.max(1.1, r * 0.02);
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * (rotorHatR + 3), Math.sin(a) * (rotorHatR + 3));
+      ctx.moveTo(Math.cos(a) * (rotorHatR + 2), Math.sin(a) * (rotorHatR + 2));
       ctx.lineTo(
-        Math.cos(a + 0.14) * (rotorOuterR - 2.5),
-        Math.sin(a + 0.14) * (rotorOuterR - 2.5)
+        Math.cos(a + 0.14) * (rotorOuterR - 2),
+        Math.sin(a + 0.14) * (rotorOuterR - 2)
       );
       ctx.stroke();
 
@@ -1515,7 +1484,7 @@ export class PixelArtCarRenderer {
       for (const frac of [0.58, 0.74, 0.88]) {
         const rr = rotorOuterR * frac;
         ctx.beginPath();
-        ctx.arc(Math.cos(ha) * rr, Math.sin(ha) * rr, Math.max(1.1, r * 0.02), 0, Math.PI * 2);
+        ctx.arc(Math.cos(ha) * rr, Math.sin(ha) * rr, Math.max(1, r * 0.017), 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -1528,14 +1497,14 @@ export class PixelArtCarRenderer {
     ctx.fill();
 
     // 2. Stationary colored brake caliper (never rotates with wheel)
-    const calStart = isFront ? Math.PI * 0.8 : -Math.PI * 0.38;
-    const calEnd = isFront ? Math.PI * 1.36 : Math.PI * 0.18;
+    const calStart = isFront ? Math.PI * 0.82 : -Math.PI * 0.36;
+    const calEnd = isFront ? Math.PI * 1.34 : Math.PI * 0.16;
     this.drawBremboCaliperHd(
       ctx,
       cx,
       cy,
-      r * 0.36,
-      r * 0.61,
+      r * 0.27,
+      r * 0.50,
       calStart,
       calEnd,
       caliperColor || '#dc2626'
@@ -1547,27 +1516,27 @@ export class PixelArtCarRenderer {
     ctx.rotate(angleRad);
 
     if (wheelStyle === 'te37-6spoke') {
-      this.drawSpokesTE37Hd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
+      this.drawSpokesTE37Hd(ctx, spokeR, preset.rimHex, preset.spokeHex, preset.accentHex);
     } else if (wheelStyle === 'bbs-mesh') {
-      this.drawSpokesBBSMeshHd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
+      this.drawSpokesBBSMeshHd(ctx, spokeR, preset.rimHex, preset.spokeHex, preset.accentHex);
     } else if (wheelStyle === 'deep-5spoke') {
-      this.drawSpokesDeep5Hd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
+      this.drawSpokesDeep5Hd(ctx, spokeR, preset.rimHex, preset.spokeHex, preset.accentHex);
     } else {
       // Crisp OEM 6-spoke stock alloy wheel face
-      this.drawSpokesTE37Hd(ctx, r, '#e2e8f0', '#94a3b8', '#ffffff');
+      this.drawSpokesTE37Hd(ctx, spokeR, '#e2e8f0', '#94a3b8', '#ffffff');
     }
 
     // Center hub cap + high-contrast 5 lug nuts
     ctx.fillStyle = '#1e293b';
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.19, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 0.145, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = preset.accentHex;
-    ctx.lineWidth = Math.max(1.2, r * 0.022);
+    ctx.lineWidth = Math.max(1.1, r * 0.018);
     ctx.stroke();
 
-    const hubBoltR = r * 0.125;
-    const lugDotR = Math.max(1.4, r * 0.028);
+    const hubBoltR = r * 0.095;
+    const lugDotR = Math.max(1.2, r * 0.022);
     for (let i = 0; i < 5; i++) {
       const a = (i * Math.PI * 2) / 5;
       ctx.fillStyle = i === 0 ? '#ffffff' : '#cbd5e1';
@@ -1579,44 +1548,44 @@ export class PixelArtCarRenderer {
     // Unmistakable asymmetric bright rim glint & chrome valve-stem marker
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(rimInnerR * 0.92, 0, Math.max(2.1, r * 0.042), 0, Math.PI * 2);
+    ctx.arc(rimInnerR * 0.9, 0, Math.max(1.8, r * 0.032), 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-    ctx.lineWidth = Math.max(2, r * 0.045);
+    ctx.lineWidth = Math.max(1.6, r * 0.032);
     ctx.beginPath();
-    ctx.arc(0, 0, (rimInnerR + rimOuterR) * 0.5, -0.22, 0.22);
+    ctx.arc(0, 0, (rimInnerR + rimOuterR) * 0.5, -0.24, 0.24);
     ctx.stroke();
 
     // Speed-dependent rotational motion-blur arcs at higher wheel speeds
     const absSpeed = Math.abs(spinSpeedRadSec);
-    if (absSpeed > 2.2) {
-      const blurIntensity = Math.min(0.72, (absSpeed - 2.2) / 26);
-      const blurArc = 0.26 + blurIntensity * 0.65;
+    if (absSpeed > 2.0) {
+      const blurIntensity = Math.min(0.72, (absSpeed - 2.0) / 26);
+      const blurArc = 0.28 + blurIntensity * 0.65;
       for (let k = 0; k < 3; k++) {
         const baseA = (k * Math.PI * 2) / 3;
-        ctx.strokeStyle = `rgba(248, 250, 252, ${(0.18 + blurIntensity * 0.42).toFixed(2)})`;
-        ctx.lineWidth = Math.max(2.2, r * 0.06);
+        ctx.strokeStyle = `rgba(248, 250, 252, ${(0.2 + blurIntensity * 0.42).toFixed(2)})`;
+        ctx.lineWidth = Math.max(1.8, r * 0.045);
         ctx.beginPath();
-        ctx.arc(0, 0, r * 0.48, baseA, baseA + blurArc);
+        ctx.arc(0, 0, r * 0.38, baseA, baseA + blurArc);
         ctx.stroke();
 
-        ctx.strokeStyle = `rgba(148, 163, 184, ${(0.14 + blurIntensity * 0.3).toFixed(2)})`;
-        ctx.lineWidth = Math.max(1.6, r * 0.04);
+        ctx.strokeStyle = `rgba(148, 163, 184, ${(0.15 + blurIntensity * 0.3).toFixed(2)})`;
+        ctx.lineWidth = Math.max(1.4, r * 0.032);
         ctx.beginPath();
-        ctx.arc(0, 0, r * 0.32, baseA + 0.35, baseA + 0.35 + blurArc * 0.75);
+        ctx.arc(0, 0, r * 0.25, baseA + 0.35, baseA + 0.35 + blurArc * 0.75);
         ctx.stroke();
       }
     }
     ctx.restore();
 
-    // 4. Polished outer alloy rim barrel lip strictly inside clipR
+    // 4. Machined alloy outer rim lip ring strictly from 0.53 * r to 0.56 * r
     const lipGrad = ctx.createLinearGradient(cx, cy - rimOuterR, cx, cy + rimOuterR);
     lipGrad.addColorStop(0, '#ffffff');
     lipGrad.addColorStop(0.28, preset.rimHex);
     lipGrad.addColorStop(0.7, '#64748b');
     lipGrad.addColorStop(1, '#2d3544');
     ctx.strokeStyle = lipGrad;
-    ctx.lineWidth = Math.max(2.5, rimOuterR - rimInnerR);
+    ctx.lineWidth = Math.max(2, rimOuterR - rimInnerR);
     ctx.beginPath();
     ctx.arc(cx, cy, (rimOuterR + rimInnerR) * 0.5, 0, Math.PI * 2);
     ctx.stroke();

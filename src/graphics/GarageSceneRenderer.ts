@@ -46,45 +46,12 @@ export interface NightMeetNpcSpec {
 }
 
 /**
- * 5 pre-tuned underground meet show cars arranged across an elevated ~22-degree
- * overpass camera layout (3 back stalls + 2 front flank stalls around the center hero bay)
- * strictly on the wet asphalt (y >= 475) with generous clearance and zero overlap.
+ * 5 pre-tuned underground meet show cars arranged symmetrically in Left & Right
+ * parking columns with a completely open center wet-asphalt aisle (x = 488..792).
+ * Left column faces right toward the aisle; Right column faces left toward the aisle.
  */
 export const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
-  // 1. Back-Center Stall (skyline-r32, Purple — furthest back, drawn first)
-  {
-    id: 'npc-r32',
-    name: '1992 Skyline GT-R R32',
-    performanceClass: 'A',
-    performanceRating: 590,
-    drivetrain: 'AWD',
-    peakHorsepowerBg: 545,
-    peakTorqueNm: 605,
-    totalWeightKg: 1390,
-    maxBoostPsi: 22,
-    nosBonusHp: 80,
-    nosDurationSec: 3.5,
-    bodyStyle: 'skyline-r32',
-    fallbackBodyStyle: 'evo-vii',
-    paintColorId: 'midnight-purple',
-    wheelStyleId: 'bbs-mesh',
-    caliperColor: '#f59e0b',
-    rideHeightPx: -3,
-    upgrades: {
-      intercoolerSize: 'large',
-      exhaustLevel: 2,
-      hasTitaniumExhaust: true,
-      hasCarbonHood: false,
-      hasCarbonWing: false,
-    },
-    centerX: 640,
-    groundY: 475,
-    scale: 0.31,
-    verticalScale: 0.9,
-    flipX: false,
-    hitbox: { x: 515, y: 398, w: 250, h: 82 },
-  },
-  // 2. Back-Left Stall (supra-rz, Green)
+  // 1. Back-Left Stall (supra-rz, Tuned Green Supra MK4)
   {
     id: 'npc-supra',
     name: '1995 Supra RZ Twin-Turbo',
@@ -110,14 +77,47 @@ export const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
       hasCarbonHood: true,
       hasCarbonWing: true,
     },
-    centerX: 295,
-    groundY: 485,
-    scale: 0.33,
+    centerX: 315,
+    groundY: 484,
+    scale: 0.34,
     verticalScale: 0.9,
     flipX: false,
-    hitbox: { x: 165, y: 405, w: 260, h: 86 },
+    hitbox: { x: 182, y: 400, w: 266, h: 90 },
   },
-  // 3. Back-Right Stall (rx7-fd, Red)
+  // 2. Back-Right Stall (skyline-r32, Tuned Purple Skyline R32 GT-R)
+  {
+    id: 'npc-r32',
+    name: '1992 Skyline GT-R R32',
+    performanceClass: 'A',
+    performanceRating: 590,
+    drivetrain: 'AWD',
+    peakHorsepowerBg: 545,
+    peakTorqueNm: 605,
+    totalWeightKg: 1390,
+    maxBoostPsi: 22,
+    nosBonusHp: 80,
+    nosDurationSec: 3.5,
+    bodyStyle: 'skyline-r32',
+    fallbackBodyStyle: 'evo-vii',
+    paintColorId: 'midnight-purple',
+    wheelStyleId: 'bbs-mesh',
+    caliperColor: '#f59e0b',
+    rideHeightPx: -3,
+    upgrades: {
+      intercoolerSize: 'large',
+      exhaustLevel: 2,
+      hasTitaniumExhaust: true,
+      hasCarbonHood: false,
+      hasCarbonWing: false,
+    },
+    centerX: 965,
+    groundY: 484,
+    scale: 0.34,
+    verticalScale: 0.9,
+    flipX: true,
+    hitbox: { x: 832, y: 400, w: 266, h: 90 },
+  },
+  // 3. Mid-Left Stall (rx7-fd, Tuned Red Mazda RX-7 FD)
   {
     id: 'npc-rx7',
     name: '1997 RX-7 FD3S Tek Turbo',
@@ -143,47 +143,14 @@ export const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
       hasCarbonHood: true,
       hasCarbonWing: true,
     },
-    centerX: 985,
-    groundY: 485,
-    scale: 0.33,
-    verticalScale: 0.9,
-    flipX: true,
-    hitbox: { x: 855, y: 405, w: 260, h: 86 },
-  },
-  // 4. Front-Left Stall (e30-coupe, White)
-  {
-    id: 'npc-e30',
-    name: '1989 Bimmer E30 M-Tech',
-    performanceClass: 'B',
-    performanceRating: 420,
-    drivetrain: 'RWD',
-    peakHorsepowerBg: 355,
-    peakTorqueNm: 385,
-    totalWeightKg: 1160,
-    maxBoostPsi: 14,
-    nosBonusHp: 0,
-    nosDurationSec: 0,
-    bodyStyle: 'e30-coupe',
-    fallbackBodyStyle: 'm3-e46',
-    paintColorId: 'championship-white',
-    wheelStyleId: 'bbs-mesh',
-    caliperColor: '#ef4444',
-    rideHeightPx: -3,
-    upgrades: {
-      intercoolerSize: 'medium',
-      exhaustLevel: 1,
-      hasTitaniumExhaust: false,
-      hasCarbonHood: false,
-      hasCarbonWing: false,
-    },
-    centerX: 215,
-    groundY: 615,
-    scale: 0.42,
+    centerX: 285,
+    groundY: 554,
+    scale: 0.41,
     verticalScale: 0.9,
     flipX: false,
-    hitbox: { x: 52, y: 515, w: 326, h: 106 },
+    hitbox: { x: 126, y: 454, w: 318, h: 106 },
   },
-  // 5. Front-Right Stall (silvia-s15, Blue)
+  // 4. Mid-Right Stall (silvia-s15, Tuned Blue Silvia S15 Spec-R)
   {
     id: 'npc-s15',
     name: '2000 Silvia S15 Spec-R',
@@ -209,20 +176,53 @@ export const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
       hasCarbonHood: false,
       hasCarbonWing: true,
     },
-    centerX: 1065,
-    groundY: 615,
-    scale: 0.42,
+    centerX: 995,
+    groundY: 554,
+    scale: 0.41,
     verticalScale: 0.9,
     flipX: true,
-    hitbox: { x: 902, y: 515, w: 326, h: 106 },
+    hitbox: { x: 836, y: 454, w: 318, h: 106 },
+  },
+  // 5. Front-Left Stall (e30-coupe, Tuned White BMW E30 M3)
+  {
+    id: 'npc-e30',
+    name: '1989 Bimmer E30 M-Tech',
+    performanceClass: 'B',
+    performanceRating: 420,
+    drivetrain: 'RWD',
+    peakHorsepowerBg: 355,
+    peakTorqueNm: 385,
+    totalWeightKg: 1160,
+    maxBoostPsi: 14,
+    nosBonusHp: 0,
+    nosDurationSec: 0,
+    bodyStyle: 'e30-coupe',
+    fallbackBodyStyle: 'm3-e46',
+    paintColorId: 'championship-white',
+    wheelStyleId: 'bbs-mesh',
+    caliperColor: '#ef4444',
+    rideHeightPx: -3,
+    upgrades: {
+      intercoolerSize: 'medium',
+      exhaustLevel: 1,
+      hasTitaniumExhaust: false,
+      hasCarbonHood: false,
+      hasCarbonWing: false,
+    },
+    centerX: 240,
+    groundY: 640,
+    scale: 0.5,
+    verticalScale: 0.9,
+    flipX: false,
+    hitbox: { x: 46, y: 518, w: 388, h: 128 },
   },
 ];
 
 export const NIGHT_MEET_HERO_HITBOX: RectBox = {
-  x: 422,
-  y: 522,
-  w: 436,
-  h: 140,
+  x: 846,
+  y: 518,
+  w: 388,
+  h: 128,
 };
 
 export function hitTestNightMeetScene(px: number, py: number): string | 'hero' | null {
@@ -396,6 +396,7 @@ export class GarageSceneRenderer {
   // Explicit per-frame wheelSpinRad integration (deltaX / effectiveWheelRadiusPx)
   private interiorWheelSpinRad = 0;
   private lastEntryOffsetX = 0;
+  private lastEntryOffsetY = 0;
   private lastSlideOffsetX = 0;
   private lastInteriorElapsedSec = 0;
 
@@ -1080,32 +1081,14 @@ export class GarageSceneRenderer {
       );
     }
 
-    // Elevated foreground hero bay placement (front-center bay in Night Meet, center bay in Workshop)
-    const carScale = isNightMeet ? 0.56 : 0.78;
-    const carVerticalScale = isNightMeet ? 0.9 : 0.93;
-    const carCenterX = isNightMeet ? 640 : 566;
-    const carDestX = Math.round(
-      carCenterX - (PixelArtCarRenderer.SPRITE_WIDTH * carScale) / 2
-    );
-    const carFloorY = isNightMeet ? 655 : 594;
-    const carDestY = carFloorY - Math.round(PixelArtCarRenderer.GROUND_Y * carScale);
-    const baseReflectionAlpha = isNightMeet ? 0.26 : 0.23;
-
-    const bp = CAR_BLUEPRINTS[state.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
-    const effectiveWheelRadiusPx = Math.max(24, bp.wheelRadius * carScale);
-    const dtFrame = Math.max(
-      1 / 120,
-      Math.min(0.05, state.elapsedSec - this.lastInteriorElapsedSec)
-    );
-    this.lastInteriorElapsedSec = state.elapsedSec;
-
     // Detect arrival trigger (entering Interior from Exterior or switching ATÖLYE <-> GECE BULUŞMASI)
     const triggerId = state.entryTriggerId ?? 0;
     if (this.lastEntryTriggerId === null || this.lastEntryTriggerId !== triggerId) {
       this.lastEntryTriggerId = triggerId;
       this.entryStartSec = state.elapsedSec;
       this.outgoingInteriorCarState = null;
-      this.lastEntryOffsetX = -GARAGE_ENTRY_DISTANCE_PX;
+      this.lastEntryOffsetX = isNightMeet ? -400 : -GARAGE_ENTRY_DISTANCE_PX;
+      this.lastEntryOffsetY = isNightMeet ? -168 : 0;
       this.lastSlideOffsetX = 0;
     }
 
@@ -1114,14 +1097,48 @@ export class GarageSceneRenderer {
       Math.min(1, (state.elapsedSec - this.entryStartSec) / GARAGE_ENTRY_DURATION_SEC)
     );
     const entryEased = 1 - Math.pow(1 - entryRawT, 3);
-    const entryOffsetX = -GARAGE_ENTRY_DISTANCE_PX * (1 - entryEased);
+
+    // In GECE BULUŞMASI: car drives down the open center aisle (640, 472, 0.33) into Front-Right Hero Stall (1040, 640, 0.50)
+    // In ATÖLYE: car drives horizontally from left (-680px -> 0px) into center bay (566, 594, 0.78)
+    const targetScale = isNightMeet ? 0.5 : 0.78;
+    const carScale = isNightMeet ? 0.33 + (targetScale - 0.33) * entryEased : targetScale;
+    const carVerticalScale = isNightMeet ? 0.9 : 0.93;
+    const targetCenterX = isNightMeet ? 1040 : 566;
+    const targetFloorY = isNightMeet ? 640 : 594;
+
+    const entryOffsetX = isNightMeet
+      ? -400 * (1 - entryEased)
+      : -GARAGE_ENTRY_DISTANCE_PX * (1 - entryEased);
+    const entryOffsetY = isNightMeet ? -168 * (1 - entryEased) : 0;
+
+    const carFloorY = Math.round(targetFloorY + entryOffsetY);
+    const carDestX = Math.round(
+      targetCenterX - (PixelArtCarRenderer.SPRITE_WIDTH * carScale) / 2
+    );
+    const carDestY = carFloorY - Math.round(PixelArtCarRenderer.GROUND_Y * carScale);
+    const baseReflectionAlpha = isNightMeet ? 0.25 : 0.23;
+
+    const bp = CAR_BLUEPRINTS[state.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
+    const effectiveWheelRadiusPx = Math.max(20, bp.wheelRadius * carScale);
+    const dtFrame = Math.max(
+      1 / 120,
+      Math.min(0.05, state.elapsedSec - this.lastInteriorElapsedSec)
+    );
+    this.lastInteriorElapsedSec = state.elapsedSec;
+
     const entryDeltaX = entryOffsetX - this.lastEntryOffsetX;
+    const entryDeltaY = entryOffsetY - this.lastEntryOffsetY;
     this.lastEntryOffsetX = entryOffsetX;
-    if (Math.abs(entryDeltaX) > 0.001) {
-      this.interiorWheelSpinRad += entryDeltaX / effectiveWheelRadiusPx;
+    this.lastEntryOffsetY = entryOffsetY;
+    const entryStepDist = Math.hypot(entryDeltaX, entryDeltaY);
+    if (entryStepDist > 0.001) {
+      const spinDir = isNightMeet ? 1.55 : Math.sign(entryDeltaX) || 1;
+      this.interiorWheelSpinRad += (entryStepDist * spinDir) / effectiveWheelRadiusPx;
     }
     const entrySpinSpeed =
-      entryRawT < 1 ? (entryDeltaX / effectiveWheelRadiusPx) / dtFrame : 0;
+      entryRawT < 1
+        ? ((entryStepDist * (isNightMeet ? 1.55 : 1)) / effectiveWheelRadiusPx) / dtFrame
+        : 0;
 
     // Subtle brake suspension nose-dip & settle near the end of arrival
     let entryBrakePitchRad = 0;
@@ -1219,6 +1236,14 @@ export class GarageSceneRenderer {
       if (alpha <= 0.005) return;
       const x = carDestX + dxPx;
       const centerX = x + (PixelArtCarRenderer.SPRITE_WIDTH * carScale) / 2;
+
+      ctx.save();
+      // In GECE BULUŞMASI, mirror the Front-Right hero car horizontally so it faces left
+      // toward the open center aisle symmetrically with the Right Parking Column
+      if (isNightMeet) {
+        ctx.translate(centerX * 2, 0);
+        ctx.scale(-1, 1);
+      }
 
       // Grounded radial contact shadow beneath the hero vehicle
       const shadowRx = Math.round(PixelArtCarRenderer.SPRITE_WIDTH * carScale * 0.46);
@@ -1397,6 +1422,8 @@ export class GarageSceneRenderer {
         ctx.filter = 'none';
         ctx.globalAlpha = 1;
       }
+
+      ctx.restore();
     };
 
     if (this.outgoingInteriorCarState && rawCarT < 1 && entryRawT >= 1) {
