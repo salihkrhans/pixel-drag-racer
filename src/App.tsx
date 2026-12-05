@@ -30,6 +30,7 @@ import type {
   Car,
   CarVisualConfig,
   DealershipCarListing,
+  GarageThemeId,
   GearboxSpec,
   PaintColorId,
   PartCategory,
@@ -110,6 +111,13 @@ export default function App() {
     setPlayer((prev) => ({
       ...prev,
       soundEnabled: !prev.soundEnabled,
+    }));
+  }, []);
+
+  const handleChangeGarageTheme = useCallback((garageTheme: GarageThemeId) => {
+    setPlayer((prev) => ({
+      ...prev,
+      garageTheme,
     }));
   }, []);
 
@@ -550,6 +558,8 @@ export default function App() {
             garageCars={player.garageCars}
             totalGarageSlots={TOTAL_GARAGE_SLOTS}
             cash={player.cash}
+            garageTheme={player.garageTheme ?? 'workshop'}
+            onChangeGarageTheme={handleChangeGarageTheme}
             onSelectCar={handleSelectCar}
             onRenameCar={handleRenameCar}
             onSaveLivery={handleSaveLivery}
@@ -557,6 +567,7 @@ export default function App() {
             onBuyPart={handleBuyPart}
             onEquipPart={handleEquipPart}
             onGoToRace={() => setActiveScreen('race')}
+            onGoToTuning={() => setActiveScreen('tuning')}
           />
         )}
 

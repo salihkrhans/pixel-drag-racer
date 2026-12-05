@@ -176,6 +176,12 @@ export function loadPlayerState(): PlayerState {
         : [],
       soundEnabled:
         typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
+      garageTheme:
+        parsed.garageTheme === 'workshop' ||
+        parsed.garageTheme === 'night-meet' ||
+        parsed.garageTheme === 'aero-lab'
+          ? parsed.garageTheme
+          : 'workshop',
       stats: {
         racesRun: Number(parsed.stats?.racesRun) || 0,
         wins: Number(parsed.stats?.wins) || 0,

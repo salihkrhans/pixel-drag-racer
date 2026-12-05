@@ -5,6 +5,7 @@ import type {
   CarBodyStyle,
   CarVisualConfig,
   CarVisualUpgrades,
+  GarageThemeId,
   PaintColorId,
 } from '../types/game';
 
@@ -13,6 +14,7 @@ const GARAGE_SLIDE_DISTANCE_PX = 88;
 const GARAGE_PAINT_TRANSITION_SEC = 0.18;
 
 export type GarageViewMode = 'exterior' | 'interior';
+export type GarageHoverTarget = 'garage-door' | 'race-zone' | string | null;
 
 export interface RectBox {
   x: number;
@@ -24,12 +26,13 @@ export interface RectBox {
 export interface ExteriorGarageRenderState {
   garageCars: Car[];
   activeCarId: string;
-  hoveredTarget: 'garage-door' | string | null;
+  hoveredTarget: GarageHoverTarget;
   elapsedSec: number;
 }
 
 export interface InteriorGarageRenderState {
   carId: string;
+  theme: GarageThemeId;
   visual: CarVisualConfig;
   bodyStyle: CarBodyStyle;
   upgrades: CarVisualUpgrades;
@@ -50,28 +53,65 @@ const BASE_SCENE_W = 768;
 const BASE_SCENE_H = 432;
 const SCENE_SCALE = EXTERIOR_WIDTH / BASE_SCENE_W; // exact 5/3 (1.6667x)
 
-/** Clickable garage entrance region in 1280x720 HD Exterior logical coordinates */
-export const EXTERIOR_GARAGE_DOOR_RECT: RectBox = {
-  x: Math.round(224 * SCENE_SCALE),
-  y: Math.round(74 * SCENE_SCALE),
-  w: Math.round(324 * SCENE_SCALE),
-  h: Math.round(164 * SCENE_SCALE),
+type BackdropKey = 'exterior' | GarageThemeId;
+
+const BACKDROP_PATHS: Record<BackdropKey, string> = {
+  exterior: './sprites/garage-exterior-bg.png',
+  workshop: './sprites/garage-interior-bg.png',
+  'night-meet': './sprites/garage-night-meet-bg.png',
+  'aero-lab': './sprites/garage-lab-bg.png',
 };
 
-/** 6 clean damp-asphalt parking bays in 1280x720 HD: 3 left, 3 center-right */
+// Module-level preload cache for opaque 1280x720 32-bit pixel-art garage backdrops
+const loadedBackdrops = new Map<BackdropKey, HTMLImageElement>();
+let backdropPreloadStarted = false;
+
+function preloadGarageBackdropsOnce(): void {
+  if (backdropPreloadStarted || typeof window === 'undefined') return;
+  backdropPreloadStarted = true;
+  (Object.keys(BACKDROP_PATHS) as BackdropKey[]).forEach((key) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        loadedBackdrops.set(key, img);
+      }
+    };
+    img.src = BACKDROP_PATHS[key];
+  });
+}
+
+/** Clickable glowing workshop bay doors in 1280x720 Exterior logical coordinates */
+export const EXTERIOR_GARAGE_DOOR_RECT: RectBox = {
+  x: 368,
+  y: 290,
+  w: 588,
+  h: 194,
+};
+
+/** Clickable right-hand yellow-and-black striped launch zone (YARIŞ ALANI) in 1280x720 */
+export const EXTERIOR_RACE_ZONE_RECT: RectBox = {
+  x: 855,
+  y: 496,
+  w: 425,
+  h: 224,
+};
+
+/** 6 grounded asphalt parking bays along the left/center lot in 1280x720 HD */
 export const EXTERIOR_PARKING_SLOTS: Array<{
   centerX: number;
   groundY: number;
   hitbox: RectBox;
 }> = [
-  // Left column (Slots 0, 1, 2)
-  { centerX: 228, groundY: 497, hitbox: { x: 30, y: 407, w: 397, h: 97 } },
-  { centerX: 228, groundY: 600, hitbox: { x: 30, y: 510, w: 397, h: 97 } },
-  { centerX: 228, groundY: 703, hitbox: { x: 30, y: 613, w: 397, h: 97 } },
-  // Center-right column (Slots 3, 4, 5)
-  { centerX: 658, groundY: 497, hitbox: { x: 460, y: 407, w: 397, h: 97 } },
-  { centerX: 658, groundY: 600, hitbox: { x: 460, y: 510, w: 397, h: 97 } },
-  { centerX: 658, groundY: 703, hitbox: { x: 460, y: 613, w: 397, h: 97 } },
+  // Row 0 (upper asphalt, aligned beside the left parking lines & glowing bays)
+  { centerX: 215, groundY: 552, hitbox: { x: 26, y: 468, w: 378, h: 88 } },
+  { centerX: 605, groundY: 552, hitbox: { x: 416, y: 468, w: 378, h: 88 } },
+  // Row 1 (mid asphalt)
+  { centerX: 230, groundY: 628, hitbox: { x: 41, y: 544, w: 378, h: 88 } },
+  { centerX: 625, groundY: 628, hitbox: { x: 436, y: 544, w: 378, h: 88 } },
+  // Row 2 (lower foreground asphalt)
+  { centerX: 245, groundY: 704, hitbox: { x: 56, y: 620, w: 378, h: 88 } },
+  { centerX: 645, groundY: 704, hitbox: { x: 456, y: 620, w: 378, h: 88 } },
 ];
 
 /**
@@ -103,6 +143,7 @@ export class GarageSceneRenderer {
   private interiorPaintStartSec = -10;
 
   constructor() {
+    preloadGarageBackdropsOnce();
     this.carRenderer = new PixelArtCarRenderer();
 
     this.exteriorBg = document.createElement('canvas');
@@ -132,35 +173,70 @@ export class GarageSceneRenderer {
     ctx: CanvasRenderingContext2D,
     state: ExteriorGarageRenderState
   ): void {
+    // Strictly reset composite/filter/alpha so backdrop and car paint never bleed
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    ctx.globalAlpha = 1;
+
+    const extImg = loadedBackdrops.get('exterior');
+    const doorHovered = state.hoveredTarget === 'garage-door';
+    const raceHovered = state.hoveredTarget === 'race-zone';
+
+    if (extImg) {
+      // Render 1280x720 32-bit pixel-art exterior backdrop with crisp pixel edges
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(extImg, 0, 0, EXTERIOR_WIDTH, EXTERIOR_HEIGHT);
+    } else {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(this.exteriorBg, 0, 0);
+      ctx.save();
+      ctx.scale(SCENE_SCALE, SCENE_SCALE);
+      this.drawOverpassDistantTraffic(ctx, state.elapsedSec);
+      this.drawSodiumStreetlightPools(ctx, state.elapsedSec);
+      this.drawIlluminatedGarageSign(ctx, state.elapsedSec, doorHovered);
+      ctx.restore();
+    }
+
+    // Switch back to smooth high-quality rendering for interactive glows, shadows & 960x324 cars
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    // 1. Static 1280x720 HD dusk skyline, shaded foliage, overpass, containers, fence & damp asphalt
-    ctx.drawImage(this.exteriorBg, 0, 0);
-
-    // 2-4. Dynamic background lights & illuminated GARAJ sign in proportional 768->1280 space
-    const doorHovered = state.hoveredTarget === 'garage-door';
-    ctx.save();
-    ctx.scale(SCENE_SCALE, SCENE_SCALE);
-    this.drawOverpassDistantTraffic(ctx, state.elapsedSec);
-    this.drawSodiumStreetlightPools(ctx, state.elapsedSec);
-    this.drawIlluminatedGarageSign(ctx, state.elapsedSec, doorHovered);
-    ctx.restore();
-
+    // Subtle interactive glow highlight on open workshop bays when hovered
     if (doorHovered) {
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.78)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(
-        EXTERIOR_GARAGE_DOOR_RECT.x + 1,
-        EXTERIOR_GARAGE_DOOR_RECT.y + 1,
-        EXTERIOR_GARAGE_DOOR_RECT.w - 2,
-        EXTERIOR_GARAGE_DOOR_RECT.h - 2
-      );
+      ctx.save();
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(370, 294, 232, 188);
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+      ctx.strokeRect(718, 294, 234, 188);
+      ctx.restore();
     }
 
-    // 5. Render up to 6 owned 960x324 HD cars cleanly inside subtle parking bay lines
+    // Subtle interactive amber highlight along the right-hand launch lane when hovered
+    if (raceHovered) {
+      ctx.save();
+      const grad = ctx.createLinearGradient(855, 500, 1280, 720);
+      grad.addColorStop(0, 'rgba(245, 158, 11, 0.04)');
+      grad.addColorStop(0.5, 'rgba(245, 158, 11, 0.16)');
+      grad.addColorStop(1, 'rgba(245, 158, 11, 0.24)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(780, 496);
+      ctx.lineTo(1280, 496);
+      ctx.lineTo(1280, 720);
+      ctx.lineTo(1065, 720);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Render all player-owned vehicles (up to 6) side-by-side along the left/center asphalt bays
     const parkedCars = state.garageCars.slice(0, 6);
-    const carScale = 0.4; // 960 * 0.4 = 384px wide inside 397px bay!
+    const carScale = 0.38; // 960 * 0.38 = 365px wide cleanly inside 378px bay
 
     for (let i = 0; i < EXTERIOR_PARKING_SLOTS.length; i++) {
       const slot = EXTERIOR_PARKING_SLOTS[i];
@@ -171,26 +247,50 @@ export class GarageSceneRenderer {
       const isHovered = state.hoveredTarget === car.id;
       const perf = computeCarPerformance(car);
 
-      // Subtle selection cue: soft ground light sheen for active car, thin hover border on mouseover
+      // Grounded tire contact shadow on asphalt
+      ctx.save();
+      const shadowGrad = ctx.createRadialGradient(
+        slot.centerX,
+        slot.groundY + 2,
+        24,
+        slot.centerX,
+        slot.groundY + 2,
+        168
+      );
+      shadowGrad.addColorStop(0, 'rgba(3, 5, 10, 0.72)');
+      shadowGrad.addColorStop(0.7, 'rgba(3, 5, 10, 0.38)');
+      shadowGrad.addColorStop(1, 'rgba(3, 5, 10, 0)');
+      ctx.fillStyle = shadowGrad;
+      ctx.beginPath();
+      ctx.ellipse(slot.centerX, slot.groundY + 2, 168, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle active amber-gold underglow marker beneath the currently selected car
       if (isActive) {
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.065)';
-        ctx.fillRect(
-          slot.hitbox.x + 8,
-          slot.groundY - 6,
-          slot.hitbox.w - 16,
-          12
+        const pulse = 0.26 + Math.sin(state.elapsedSec * 2.6) * 0.05;
+        const glowGrad = ctx.createRadialGradient(
+          slot.centerX,
+          slot.groundY + 3,
+          18,
+          slot.centerX,
+          slot.groundY + 3,
+          172
         );
+        glowGrad.addColorStop(0, `rgba(245, 158, 11, ${pulse.toFixed(3)})`);
+        glowGrad.addColorStop(0.65, `rgba(245, 158, 11, ${(pulse * 0.35).toFixed(3)})`);
+        glowGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = glowGrad;
+        ctx.beginPath();
+        ctx.ellipse(slot.centerX, slot.groundY + 3, 174, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (isHovered) {
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.ellipse(slot.centerX, slot.groundY + 2, 162, 11, 0, 0, Math.PI * 2);
+        ctx.stroke();
       }
-      if (isHovered) {
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(
-          slot.hitbox.x + 0.5,
-          slot.hitbox.y + 0.5,
-          slot.hitbox.w - 1,
-          slot.hitbox.h - 1
-        );
-      }
+      ctx.restore();
 
       const drawX = Math.round(
         slot.centerX - (PixelArtCarRenderer.SPRITE_WIDTH * carScale) / 2
@@ -199,7 +299,7 @@ export class GarageSceneRenderer {
         slot.groundY - PixelArtCarRenderer.GROUND_Y * carScale
       );
 
-      const renderState = {
+      const renderState: CarRenderState = {
         visual: { ...car.visual, headlightsOn: false },
         bodyStyle: car.bodyStyle,
         upgrades: perf.visualUpgrades,
@@ -208,14 +308,17 @@ export class GarageSceneRenderer {
         elapsedSec: state.elapsedSec,
       };
 
-      // Subtle damp asphalt reflection beneath parked car
+      // Damp asphalt reflection beneath parked car
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.filter = 'none';
+      ctx.globalAlpha = 1;
       this.carRenderer.renderReflectionTo(
         ctx,
         drawX,
         slot.groundY,
         renderState,
         carScale,
-        isActive ? 0.22 : 0.14
+        isActive ? 0.2 : 0.13
       );
 
       this.carRenderer.renderTo(ctx, drawX, drawY, renderState, carScale);
@@ -621,27 +724,47 @@ export class GarageSceneRenderer {
     ctx: CanvasRenderingContext2D,
     state: InteriorGarageRenderState
   ): void {
+    // Strictly reset composite/filter/alpha so backdrop and car paint never bleed
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    ctx.globalAlpha = 1;
+
+    const themeKey: GarageThemeId = state.theme ?? 'workshop';
+    const themeImg = loadedBackdrops.get(themeKey);
+
+    if (themeImg) {
+      // Render selected 1280x720 32-bit pixel-art interior backdrop with crisp pixel edges
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(themeImg, 0, 0, INTERIOR_WIDTH, INTERIOR_HEIGHT);
+    } else {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(this.interiorBg, 0, 0);
+      ctx.save();
+      ctx.scale(SCENE_SCALE, SCENE_SCALE);
+      this.drawWorkbenchLaptopEcu(ctx, state.elapsedSec);
+      this.drawInteriorTungstenLighting(ctx, state.elapsedSec);
+      this.drawInteriorPropReflections(ctx);
+      ctx.restore();
+    }
+
+    // Reset state cleanly before drawing hero car, floor shadow & mirror reflection
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    // 1. High-definition 1280x720 dark poured-concrete workshop & polished concrete floor
-    ctx.drawImage(this.interiorBg, 0, 0);
-
-    // 2-3. Live animated ECU dyno curves, overhead tungsten lighting & prop reflections
-    ctx.save();
-    ctx.scale(SCENE_SCALE, SCENE_SCALE);
-    this.drawWorkbenchLaptopEcu(ctx, state.elapsedSec);
-    this.drawInteriorTungstenLighting(ctx, state.elapsedSec);
-    this.drawInteriorPropReflections(ctx);
-    ctx.restore();
-
-    // 4. Realistic soft mirror reflection + Hero 960x324 HD Car in native 1280x720 space
-    const carScale = 0.82; // 960x324 -> 787px wide (61.5% of 1280px bay!)
+    // Centered foreground bay placement (leaving right side open for floating telemetry card)
+    const carScale = 0.78; // 960x324 -> 749px wide
+    const carCenterX = 552;
     const carDestX = Math.round(
-      (INTERIOR_WIDTH - PixelArtCarRenderer.SPRITE_WIDTH * carScale) / 2
+      carCenterX - (PixelArtCarRenderer.SPRITE_WIDTH * carScale) / 2
     );
-    const carFloorY = 597;
+    const carFloorY = 594;
     const carDestY = carFloorY - Math.round(PixelArtCarRenderer.GROUND_Y * carScale);
+    const baseReflectionAlpha =
+      themeKey === 'night-meet' ? 0.25 : themeKey === 'aero-lab' ? 0.22 : 0.23;
 
     const carKey = `${state.carId}:${state.bodyStyle}`;
     const currentPaintId = state.visual.paintColorId;
@@ -723,6 +846,30 @@ export class GarageSceneRenderer {
     ) => {
       if (alpha <= 0.005) return;
       const x = carDestX + dxPx;
+      const centerX = x + (PixelArtCarRenderer.SPRITE_WIDTH * carScale) / 2;
+
+      // Grounded radial contact shadow beneath the hero vehicle
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.filter = 'none';
+      ctx.globalAlpha = alpha;
+      const shGrad = ctx.createRadialGradient(
+        centerX,
+        carFloorY + 4,
+        42,
+        centerX,
+        carFloorY + 4,
+        348
+      );
+      shGrad.addColorStop(0, 'rgba(2, 4, 10, 0.78)');
+      shGrad.addColorStop(0.65, 'rgba(3, 6, 12, 0.42)');
+      shGrad.addColorStop(1, 'rgba(3, 6, 12, 0)');
+      ctx.fillStyle = shGrad;
+      ctx.beginPath();
+      ctx.ellipse(centerX, carFloorY + 4, 348, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
       if (fadeFromPaintId && fadeProgress < 1) {
         const prevState: CarRenderState = {
           ...renderState,
@@ -734,7 +881,7 @@ export class GarageSceneRenderer {
           carFloorY,
           prevState,
           carScale,
-          0.24 * alpha * (1 - fadeProgress)
+          baseReflectionAlpha * alpha * (1 - fadeProgress)
         );
         this.carRenderer.renderReflectionTo(
           ctx,
@@ -742,9 +889,11 @@ export class GarageSceneRenderer {
           carFloorY,
           renderState,
           carScale,
-          0.24 * alpha * fadeProgress
+          baseReflectionAlpha * alpha * fadeProgress
         );
         ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.filter = 'none';
         ctx.globalAlpha = alpha;
         this.carRenderer.renderTo(ctx, x, carDestY, prevState, carScale);
         ctx.globalAlpha = alpha * fadeProgress;
@@ -757,9 +906,11 @@ export class GarageSceneRenderer {
           carFloorY,
           renderState,
           carScale,
-          0.24 * alpha
+          baseReflectionAlpha * alpha
         );
         ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.filter = 'none';
         ctx.globalAlpha = alpha;
         this.carRenderer.renderTo(ctx, x, carDestY, renderState, carScale);
         ctx.restore();

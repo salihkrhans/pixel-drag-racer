@@ -3,7 +3,9 @@ import path from 'node:path';
 import sharp from 'sharp';
 
 const RAW_DIR = path.resolve('assets/raw-sprites');
+const RAW_BG_DIR = path.resolve('assets/raw-backgrounds');
 const OUT_DIR = path.resolve('public/sprites/cars');
+const OUT_SPRITES_DIR = path.resolve('public/sprites');
 
 const CANVAS_W = 960;
 const CANVAS_H = 324;
@@ -1204,9 +1206,64 @@ async function processShowroomBackdropIfPresent() {
   );
 }
 
+const GARAGE_BACKDROP_IDS = [
+  'garage-exterior-bg',
+  'garage-interior-bg',
+  'garage-night-meet-bg',
+  'garage-lab-bg',
+];
+
+/**
+ * Converts the 4 raw garage backdrops from assets/raw-backgrounds/ directly into
+ * full-bleed opaque 1280x720 sRGB PNGs in public/sprites/ without any alpha
+ * stripping, flood-fill, thresholding, or color remapping.
+ */
+async function processGarageBackdrops() {
+  let entries = [];
+  try {
+    entries = await fs.readdir(RAW_BG_DIR);
+  } catch {
+    return;
+  }
+
+  for (const bgId of GARAGE_BACKDROP_IDS) {
+    const matches = entries
+      .filter((name) => {
+        const ext = path.extname(name).toLowerCase();
+        if (!SUPPORTED_EXTS.has(ext)) return false;
+        const stem = path.basename(name, ext).toLowerCase();
+        return stem === bgId;
+      })
+      .map((name) => ({
+        name,
+        ext: path.extname(name).toLowerCase(),
+        filePath: path.join(RAW_BG_DIR, name),
+      }));
+
+    if (matches.length === 0) continue;
+    matches.sort((a, b) => (EXT_PRIORITY[b.ext] ?? 0) - (EXT_PRIORITY[a.ext] ?? 0));
+    const best = matches[0];
+    const outPath = path.join(OUT_SPRITES_DIR, `${bgId}.png`);
+
+    await sharp(best.filePath)
+      .toColorspace('srgb')
+      .removeAlpha()
+      .resize(1280, 720, {
+        fit: 'cover',
+        position: 'centre',
+        kernel: sharp.kernel.lanczos3,
+      })
+      .png({ compressionLevel: 9 })
+      .toFile(outPath);
+
+    console.log(`[GARAGE BG OK] ${bgId}.png (1280x720 opaque sRGB) <- ${best.name}`);
+  }
+}
+
 async function main() {
   await fs.mkdir(OUT_DIR, { recursive: true });
   await processShowroomBackdropIfPresent();
+  await processGarageBackdrops();
 
   let files = [];
   try {

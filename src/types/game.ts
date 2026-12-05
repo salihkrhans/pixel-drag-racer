@@ -1,5 +1,7 @@
 export type ScreenType = 'garage' | 'dealership' | 'race' | 'highway' | 'tuning';
 
+export type GarageThemeId = 'workshop' | 'night-meet' | 'aero-lab';
+
 export type PerformanceClass = 'F' | 'E' | 'D' | 'C' | 'B' | 'A' | 'S' | 'R2' | 'X';
 
 export type DrivetrainType = 'FWD' | 'RWD' | 'AWD';
@@ -310,6 +312,7 @@ export interface PlayerState {
   garageCars: Car[];
   defeatedBossIds: string[];
   soundEnabled: boolean;
+  garageTheme?: GarageThemeId;
   stats: PlayerStats;
   usedMarket?: UsedMarketState;
 }
