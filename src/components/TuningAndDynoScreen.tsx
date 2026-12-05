@@ -3,14 +3,62 @@ import { soundEngine } from '../audio/SoundEngine';
 import { DEFAULT_FINAL_DRIVE, DEFAULT_GEAR_RATIOS } from '../data/starterData';
 import { interpolateEngineTorque } from '../engine/DragPhysicsEngine';
 import { GameLoop } from '../engine/GameLoop';
-import { computeCarPerformance, torqueToBg } from '../engine/PerformanceCalculator';
-import { PixelArtCarRenderer } from '../graphics/PixelArtCarRenderer';
-import type { Car, GearboxSpec } from '../types/game';
+import {
+  computeCarPerformance,
+  getClassBadgeTheme,
+  torqueToBg,
+} from '../engine/PerformanceCalculator';
+import { CAR_BLUEPRINTS } from '../graphics/carBlueprints';
+import { PixelArtCarRenderer, type CarRenderState } from '../graphics/PixelArtCarRenderer';
+import { DRIVETRAIN_LABELS_TR, type Car, type GearboxSpec } from '../types/game';
 
 interface TuningAndDynoScreenProps {
   car: Car;
   onUpdateGearbox: (patch: Partial<GearboxSpec>) => void;
+  onReturnGarage: () => void;
 }
+
+type LabStation = 'none' | 'dyno' | 'gearbox';
+type LabHoverTarget = 'dyno' | 'gearbox' | null;
+
+interface RectBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const LAB_WIDTH = 1280;
+const LAB_HEIGHT = 720;
+const LAB_FLOOR_Y = 590;
+const LAB_CAR_SCALE = 0.74; // 960x324 HD car -> 710px wide on 1280x720 lab floor
+const LAB_CENTER_X_IDLE = 640;
+const LAB_CENTER_X_SHIFTED = 415;
+const DYNO_PULL_DURATION_SEC = 3.0;
+
+/** Glowing cyan telemetry waveform wall monitors behind the test pad */
+const DYNO_MONITORS_RECT: RectBox = {
+  x: 776,
+  y: 300,
+  w: 154,
+  h: 146,
+};
+
+/** Right-side telemetry monitor console wall */
+const DYNO_RIGHT_WALL_RECT: RectBox = {
+  x: 1140,
+  y: 220,
+  w: 138,
+  h: 304,
+};
+
+/** Left rolling pit diagnostic cart & tool chests */
+const GEARBOX_CART_RECT: RectBox = {
+  x: 4,
+  y: 382,
+  w: 296,
+  h: 174,
+};
 
 const GEAR_SLIDER_BOUNDS: Array<{ min: number; max: number }> = [
   { min: 2.0, max: 4.2 },
@@ -30,14 +78,39 @@ const GEAR_COLORS = [
   '#facc15',
 ];
 
-const DYNO_CANVAS_W = 960;
-const DYNO_CANVAS_H = 408;
-const DYNO_BASE_W = 512;
-const DYNO_BASE_H = 218;
-const DYNO_SCENE_SCALE = DYNO_CANVAS_W / DYNO_BASE_W; // 1.875x HD scaling
-// 960x324 HD car scaled into 512x218 base units -> 636px wide on 960x408 HD canvas
-const DYNO_CAR_SCALE = 1.06 / 3;
-const DYNO_PULL_DURATION_SEC = 3.0;
+// Module-level preload cache for the opaque 1280x720 Engineering Lab backdrop
+let labBackdropImg: HTMLImageElement | null = null;
+let labBackdropLoadStarted = false;
+
+function preloadLabBackdropOnce(): void {
+  if (labBackdropLoadStarted || typeof window === 'undefined') return;
+  labBackdropLoadStarted = true;
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      labBackdropImg = img;
+    }
+  };
+  img.src = './sprites/garage-lab-bg.png';
+}
+
+function pointInRect(px: number, py: number, r: RectBox): boolean {
+  return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+}
+
+function hitTestLabHotspot(px: number, py: number): LabHoverTarget {
+  if (
+    pointInRect(px, py, DYNO_MONITORS_RECT) ||
+    pointInRect(px, py, DYNO_RIGHT_WALL_RECT)
+  ) {
+    return 'dyno';
+  }
+  if (pointInRect(px, py, GEARBOX_CART_RECT)) {
+    return 'gearbox';
+  }
+  return null;
+}
 
 function computeGearTopSpeedKmh(
   redlineRpm: number,
@@ -59,13 +132,22 @@ interface DynoSamplePoint {
 export function TuningAndDynoScreen({
   car,
   onUpdateGearbox,
+  onReturnGarage,
 }: TuningAndDynoScreenProps) {
   const perf = useMemo(() => computeCarPerformance(car), [car]);
+  const classTheme = getClassBadgeTheme(perf.performanceClass);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Strictly closed by default so player enters the unobstructed 1280x720 lab
+  const [activeStation, setActiveStation] = useState<LabStation>('none');
+  const [hoveredTarget, setHoveredTarget] = useState<LabHoverTarget>(null);
+  const [cursorCanvasPos, setCursorCanvasPos] = useState<{ x: number; y: number } | null>(
+    null
+  );
 
   // Dyno pull state
   const [dynoRunning, setDynoRunning] = useState(false);
-  const [dynoProgress, setDynoProgress] = useState(1); // 0..1 curve reveal; starts at 1 so chart is ready or animates 0->1 on pull
+  const [dynoProgress, setDynoProgress] = useState(1);
   const [dynoHasRun, setDynoHasRun] = useState(false);
   const [liveDynoRpm, setLiveDynoRpm] = useState(perf.effectiveEngine.idleRpm);
   const [liveDynoPsi, setLiveDynoPsi] = useState(0);
@@ -93,28 +175,39 @@ export function TuningAndDynoScreen({
     return pts;
   }, [perf.effectiveEngine]);
 
-  // Mutable dyno animation refs for decoupled 60 FPS canvas rendering
-  const dynoSimRef = useRef({
+  // Mutable animation state for decoupled 60 FPS canvas rendering
+  const labSimRef = useRef({
     running: false,
     pullTimeSec: 0,
-    wheelAngleRad: 0,
+    wheelAngleRad: 0.25,
     rollerAngleRad: 0,
     flameTimerSec: 0,
+    carCenterX: LAB_CENTER_X_IDLE,
+    activeStation: 'none' as LabStation,
+    hoveredTarget: null as LabHoverTarget,
     car,
     perf,
   });
 
   useEffect(() => {
-    dynoSimRef.current.car = car;
-    dynoSimRef.current.perf = perf;
+    labSimRef.current.car = car;
+    labSimRef.current.perf = perf;
   }, [car, perf]);
+
+  useEffect(() => {
+    labSimRef.current.activeStation = activeStation;
+  }, [activeStation]);
+
+  useEffect(() => {
+    labSimRef.current.hoveredTarget = hoveredTarget;
+  }, [hoveredTarget]);
 
   const handleStartDynoPull = () => {
     soundEngine.unlock();
     soundEngine.startEngine();
-    dynoSimRef.current.running = true;
-    dynoSimRef.current.pullTimeSec = 0;
-    dynoSimRef.current.flameTimerSec = 0;
+    labSimRef.current.running = true;
+    labSimRef.current.pullTimeSec = 0;
+    labSimRef.current.flameTimerSec = 0;
     setDynoRunning(true);
     setDynoHasRun(true);
     setDynoProgress(0);
@@ -122,22 +215,26 @@ export function TuningAndDynoScreen({
     setLiveDynoPsi(0);
   };
 
-  // 60 FPS Pixel-Art Dyno Roller Canvas Loop
+  // 60 FPS Interactive 1280x720 Engineering Lab Canvas Loop
   useEffect(() => {
+    preloadLabBackdropOnce();
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
 
     const carRenderer = new PixelArtCarRenderer();
     let uiSyncAccum = 0;
 
     const loop = new GameLoop({
       onUpdate: (dt) => {
-        const sim = dynoSimRef.current;
+        const sim = labSimRef.current;
         const eng = sim.perf.effectiveEngine;
+
+        // Smoothly shift car left when a floating right panel is open so it remains fully visible
+        const targetCenterX =
+          sim.activeStation === 'none' ? LAB_CENTER_X_IDLE : LAB_CENTER_X_SHIFTED;
+        sim.carCenterX += (targetCenterX - sim.carCenterX) * Math.min(1, dt * 9);
 
         if (sim.flameTimerSec > 0) {
           sim.flameTimerSec = Math.max(0, sim.flameTimerSec - dt);
@@ -149,7 +246,6 @@ export function TuningAndDynoScreen({
         if (sim.running) {
           sim.pullTimeSec += dt;
           const t = Math.min(1, sim.pullTimeSec / DYNO_PULL_DURATION_SEC);
-          // Smooth realistic dyno sweep curve (slight ease-in at low RPM, fierce charge to redline)
           const sweep = Math.pow(t, 0.88);
           currentRpm = eng.idleRpm + sweep * (eng.redlineRpm - eng.idleRpm);
           currentPsi =
@@ -172,7 +268,7 @@ export function TuningAndDynoScreen({
           });
 
           if (t >= 0.94 && sim.flameTimerSec <= 0) {
-            sim.flameTimerSec = 0.34;
+            sim.flameTimerSec = 0.36;
             soundEngine.playExhaustBackfire();
             if (sim.perf.maxBoostPsi > 0) {
               soundEngine.playTurboBov(sim.perf.maxBoostPsi);
@@ -195,19 +291,13 @@ export function TuningAndDynoScreen({
               setLiveDynoPsi(currentPsi);
             }
           }
-        } else {
-          // Gentle coast down if flame is still fading
-          if (sim.flameTimerSec > 0) {
-            sim.wheelAngleRad = (sim.wheelAngleRad + 22 * dt) % (Math.PI * 2);
-            sim.rollerAngleRad = (sim.rollerAngleRad - 30 * dt) % (Math.PI * 2);
-          }
+        } else if (sim.flameTimerSec > 0) {
+          sim.wheelAngleRad = (sim.wheelAngleRad + 22 * dt) % (Math.PI * 2);
+          sim.rollerAngleRad = (sim.rollerAngleRad - 30 * dt) % (Math.PI * 2);
         }
       },
       onRender: (_alpha, elapsedSec) => {
-        const sim = dynoSimRef.current;
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        renderDynoBay(ctx, carRenderer, sim, elapsedSec);
+        renderEngineeringLab(ctx, carRenderer, labSimRef.current, elapsedSec);
       },
     });
 
@@ -217,6 +307,42 @@ export function TuningAndDynoScreen({
       soundEngine.stopEngine();
     };
   }, []);
+
+  const getCanvasCoords = (
+    e: React.MouseEvent<HTMLCanvasElement>
+  ): { x: number; y: number } => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const scaleX = LAB_WIDTH / Math.max(1, rect.width);
+    const scaleY = LAB_HEIGHT / Math.max(1, rect.height);
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+    };
+  };
+
+  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const pos = getCanvasCoords(e);
+    setCursorCanvasPos(pos);
+    setHoveredTarget(hitTestLabHotspot(pos.x, pos.y));
+  };
+
+  const handleCanvasMouseLeave = () => {
+    setHoveredTarget(null);
+    setCursorCanvasPos(null);
+  };
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const pos = getCanvasCoords(e);
+    const hit = hitTestLabHotspot(pos.x, pos.y);
+    if (hit === 'dyno') {
+      setActiveStation('dyno');
+    } else if (hit === 'gearbox') {
+      setActiveStation('gearbox');
+    } else {
+      // Empty floor click closes any active floating panel
+      setActiveStation('none');
+    }
+  };
 
   const handleGearRatioChange = (gearIndex: number, value: number) => {
     const nextRatios = [...car.gearbox.gearRatios] as GearboxSpec['gearRatios'];
@@ -231,7 +357,6 @@ export function TuningAndDynoScreen({
     });
   };
 
-  // Compute top speeds per gear for the live chart
   const gearTopSpeeds = car.gearbox.gearRatios.map((ratio) =>
     computeGearTopSpeedKmh(
       perf.effectiveEngine.redlineRpm,
@@ -240,217 +365,354 @@ export function TuningAndDynoScreen({
       car.wheelRadiusM
     )
   );
-  const maxChartSpeed = Math.max(260, Math.ceil((Math.max(...gearTopSpeeds) + 20) / 20) * 20);
+  const maxChartSpeed = Math.max(
+    260,
+    Math.ceil((Math.max(...gearTopSpeeds) + 20) / 20) * 20
+  );
 
   return (
-    <div className="mx-auto grid h-full w-full max-w-[1440px] grid-cols-1 gap-3 p-3 lg:grid-cols-12">
-      {/* LEFT PANEL: ŞANZIMAN AYARLARI (Gearbox Tuning + Live Speed-RPM Chart) */}
-      <section className="pixel-panel flex flex-col gap-3 p-3.5 lg:col-span-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-          <div>
-            <h2 className="font-pixel text-sm text-amber-400">ŞANZIMAN AYARLARI</h2>
-            <p className="mt-0.5 text-[11px] text-slate-400">
-              Vites oranlarını ve son dişliyi pist stratejine göre ayarla.
-            </p>
+    <div className="flex h-[calc(100vh-66px)] w-full items-center justify-center overflow-hidden bg-[#06090f] p-2">
+      <div className="relative aspect-video max-h-full w-full max-w-[1400px] overflow-hidden rounded-xl border border-slate-800 bg-slate-950 shadow-2xl">
+        {/* Full-bleed 1280x720 Interactive Engineering Lab Canvas */}
+        <canvas
+          ref={canvasRef}
+          width={LAB_WIDTH}
+          height={LAB_HEIGHT}
+          onMouseMove={handleCanvasMouseMove}
+          onMouseLeave={handleCanvasMouseLeave}
+          onClick={handleCanvasClick}
+          className={`h-full w-full object-contain select-none ${
+            hoveredTarget ? 'cursor-pointer' : 'cursor-default'
+          }`}
+        />
+
+        {/* Top-Left Frosted-Glass Car & Lab Badge */}
+        <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-3 rounded-xl border border-slate-700/60 bg-slate-950/75 px-3.5 py-2 shadow-xl backdrop-blur-md">
+          <div className="flex flex-col">
+            <div className="flex items-center gap-2">
+              <span className="font-pixel text-xs tracking-wide text-slate-100 sm:text-sm">
+                {car.name}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 rounded border bg-slate-900/90 px-1.5 py-0.5 font-mono text-[10px] font-bold ${classTheme.borderClass} ${classTheme.textClass}`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${classTheme.bgClass}`} />
+                {perf.performanceClass} {perf.performanceRating}
+              </span>
+              <span className="rounded border border-slate-700/80 bg-slate-900/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                {DRIVETRAIN_LABELS_TR[car.drivetrain]}
+              </span>
+            </div>
+            <span className="mt-0.5 font-mono text-[10px] tracking-widest text-cyan-300/90 uppercase">
+              MÜHENDİSLİK &amp; DYNO LABORATUVARI
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={handleResetGearbox}
-            className="pixel-btn bg-[#161e2e] px-2.5 py-1.5 font-pixel text-[10px] text-slate-200 hover:border-amber-400 hover:text-amber-300"
-          >
-            Varsayılana Sıfırla
-          </button>
         </div>
 
-        {/* 6 Gear Ratio Sliders + Final Drive */}
-        <div className="space-y-2.5">
-          {car.gearbox.gearRatios.map((ratio, idx) => {
-            const bounds = GEAR_SLIDER_BOUNDS[idx];
-            const topKmh = Math.round(gearTopSpeeds[idx]);
-            return (
-              <div key={idx} className="pixel-inset space-y-1 px-2.5 py-2">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="flex items-center gap-1.5 font-pixel text-slate-200">
-                    <span
-                      className="inline-block h-2.5 w-2.5"
-                      style={{ backgroundColor: GEAR_COLORS[idx] }}
-                    />
-                    {idx + 1}. Vites
+        {/* Top-Right Return to Exterior Garage Button */}
+        <button
+          type="button"
+          onClick={onReturnGarage}
+          className="absolute top-3 right-3 z-20 flex items-center gap-1.5 rounded-xl border border-slate-700/70 bg-slate-950/80 px-3.5 py-2 font-pixel text-[11px] text-slate-200 shadow-xl backdrop-blur-md transition hover:border-amber-400/80 hover:bg-slate-900/90 hover:text-amber-300"
+        >
+          <span>&lt; DIŞ GARAJA DÖN</span>
+        </button>
+
+        {/* Live Floating Hover Tooltip Pill over Interactive Lab Hotspots */}
+        {hoveredTarget && cursorCanvasPos && (
+          <div
+            className={`pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded-lg border px-2.5 py-1 font-pixel text-[10px] tracking-wide whitespace-nowrap shadow-xl backdrop-blur-md ${
+              hoveredTarget === 'dyno'
+                ? 'border-cyan-400/80 bg-slate-950/90 text-cyan-200'
+                : 'border-amber-400/80 bg-slate-950/90 text-amber-200'
+            }`}
+            style={{
+              left: `${Math.max(12, Math.min(88, (cursorCanvasPos.x / LAB_WIDTH) * 100))}%`,
+              top: `${Math.max(12, (cursorCanvasPos.y / LAB_HEIGHT) * 100 - 2.5)}%`,
+            }}
+          >
+            {hoveredTarget === 'dyno'
+              ? 'DİNAMOMETRE TESTİ — TIKLA'
+              : 'ŞANZIMAN AYARLARI — TIKLA'}
+          </div>
+        )}
+
+        {/* Bottom-Center Frosted-Glass Quick Station Dock */}
+        <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-slate-700/60 bg-slate-950/78 px-2.5 py-2 shadow-2xl backdrop-blur-md">
+          <button
+            type="button"
+            onClick={() =>
+              setActiveStation((prev) => (prev === 'dyno' ? 'none' : 'dyno'))
+            }
+            className={`flex items-center gap-2 rounded-xl border px-3.5 py-1.5 font-pixel text-[11px] transition ${
+              activeStation === 'dyno'
+                ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.28)]'
+                : 'border-slate-700/80 bg-slate-900/75 text-slate-200 hover:border-cyan-400/70 hover:text-cyan-200'
+            }`}
+          >
+            <span className="h-2 w-2 rounded-full bg-cyan-400" />
+            <span>DİNAMOMETRE</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setActiveStation((prev) => (prev === 'gearbox' ? 'none' : 'gearbox'))
+            }
+            className={`flex items-center gap-2 rounded-xl border px-3.5 py-1.5 font-pixel text-[11px] transition ${
+              activeStation === 'gearbox'
+                ? 'border-amber-400 bg-amber-500/20 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.28)]'
+                : 'border-slate-700/80 bg-slate-900/75 text-slate-200 hover:border-amber-400/70 hover:text-amber-200'
+            }`}
+          >
+            <span className="h-2 w-2 rounded-full bg-amber-400" />
+            <span>ŞANZIMAN</span>
+          </button>
+
+          {dynoRunning && (
+            <div className="ml-1 flex items-center gap-2 rounded-xl border border-cyan-500/50 bg-slate-900/90 px-2.5 py-1 font-mono text-[11px]">
+              <span className="font-bold text-amber-300">
+                {Math.round(liveDynoRpm).toLocaleString('tr-TR')} RPM
+              </span>
+              {perf.maxBoostPsi > 0 && (
+                <span className="text-cyan-300">{liveDynoPsi.toFixed(1)} PSI</span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* FLOATING OVERLAY A: DİNAMOMETRE (DYNO TESTİ) */}
+        {activeStation === 'dyno' && (
+          <aside className="absolute top-16 right-3 bottom-16 z-30 flex w-[430px] max-w-[calc(100%-24px)] flex-col gap-2.5 overflow-y-auto rounded-2xl border border-cyan-500/45 bg-slate-950/85 p-3.5 shadow-2xl backdrop-blur-md">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-800/90 pb-2.5">
+              <div>
+                <h2 className="font-pixel text-xs tracking-wide text-cyan-300 sm:text-sm">
+                  DİNAMOMETRE (DYNO TESTİ)
+                </h2>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Aracının gerçek tekerlek beygir (BG) ve tork (Nm) eğrisini ölç.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveStation('none')}
+                className="shrink-0 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 font-pixel text-[10px] text-slate-300 transition hover:border-rose-400/80 hover:text-rose-200"
+              >
+                ✕ KAPAT
+              </button>
+            </div>
+
+            {/* Trigger Pull + Live Telemetry */}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
+              <div className="flex flex-col font-mono text-[11px]">
+                <span className="text-[10px] text-slate-400">CANLI TELEMETRİ</span>
+                <div className="mt-0.5 flex items-center gap-2">
+                  <span className="font-bold text-amber-300">
+                    {Math.round(liveDynoRpm).toLocaleString('tr-TR')} RPM
                   </span>
-                  <div className="flex items-center gap-3 font-mono">
-                    <span className="text-[10px] text-slate-400">
-                      Maks: <strong className="text-slate-200">{topKmh} km/s</strong>
+                  {perf.maxBoostPsi > 0 && (
+                    <span className="rounded border border-cyan-500/40 bg-cyan-950/50 px-1.5 py-0.5 text-[10px] text-cyan-300">
+                      {liveDynoPsi.toFixed(1)} PSI
                     </span>
-                    <span className="min-w-[46px] text-right font-bold text-amber-300">
-                      {ratio.toFixed(3)}
-                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={dynoRunning}
+                onClick={handleStartDynoPull}
+                className={`rounded-xl border px-3.5 py-2 font-pixel text-[11px] font-bold transition ${
+                  dynoRunning
+                    ? 'cursor-wait border-cyan-400/70 bg-cyan-900/40 text-cyan-200'
+                    : 'border-amber-400 bg-amber-500 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.3)] hover:bg-amber-400'
+                }`}
+              >
+                {dynoRunning ? 'ÖLÇÜM YAPILIYOR...' : 'DYNO TESTİ BAŞLAT'}
+              </button>
+            </div>
+
+            {/* Peak Readout Cards */}
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-xl border border-amber-500/35 bg-slate-900/75 px-2.5 py-2">
+                <div className="text-[9px] tracking-wider text-slate-400">MAKS. GÜÇ</div>
+                <div className="mt-0.5 font-pixel text-xs text-amber-300">
+                  {perf.peakHorsepowerBg} BG
+                </div>
+                <div className="font-mono text-[9px] text-slate-400">
+                  @ {perf.peakHorsepowerRpm.toLocaleString('tr-TR')} RPM
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-sky-500/35 bg-slate-900/75 px-2.5 py-2">
+                <div className="text-[9px] tracking-wider text-slate-400">MAKS. TORK</div>
+                <div className="mt-0.5 font-pixel text-xs text-sky-300">
+                  {perf.peakTorqueNm} Nm
+                </div>
+                <div className="font-mono text-[9px] text-slate-400">
+                  @ {perf.peakTorqueRpm.toLocaleString('tr-TR')} RPM
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-700/70 bg-slate-900/75 px-2.5 py-2">
+                <div className="text-[9px] tracking-wider text-slate-400">
+                  BESLEME &amp; NİTRO
+                </div>
+                <div className="mt-0.5 font-pixel text-[10px] leading-snug text-emerald-300">
+                  {perf.maxBoostPsi > 0 ? `${perf.maxBoostPsi} PSI Turbo` : 'Atmosferik'}
+                  {perf.nosBonusHp > 0 ? ` + ${perf.nosBonusHp} BG NOS` : ''}
+                </div>
+              </div>
+            </div>
+
+            {/* Live BG & Nm Dyno Chart */}
+            <div className="flex flex-1 flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/75 p-2.5">
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                <span className="font-pixel text-slate-200">
+                  BEYGİR (BG) &amp; TORK (Nm) EĞRİSİ
+                </span>
+                <div className="flex items-center gap-2.5 font-mono text-[10px]">
+                  <span className="flex items-center gap-1 text-amber-300">
+                    <span className="inline-block h-2 w-2.5 bg-amber-400" />
+                    BG
+                  </span>
+                  <span className="flex items-center gap-1 text-sky-300">
+                    <span className="inline-block h-2 w-2.5 bg-sky-400" />
+                    Nm
+                  </span>
+                </div>
+              </div>
+
+              <DynoCurveChart
+                samples={dynoSamples}
+                revealFraction={dynoHasRun ? dynoProgress : 1}
+                redlineRpm={perf.effectiveEngine.redlineRpm}
+                peakBg={perf.peakHorsepowerBg}
+                peakBgRpm={perf.peakHorsepowerRpm}
+                peakTorque={perf.peakTorqueNm}
+                peakTorqueRpm={perf.peakTorqueRpm}
+                isRunning={dynoRunning}
+              />
+            </div>
+          </aside>
+        )}
+
+        {/* FLOATING OVERLAY B: ŞANZIMAN AYARLARI */}
+        {activeStation === 'gearbox' && (
+          <aside className="absolute top-16 right-3 bottom-16 z-30 flex w-[430px] max-w-[calc(100%-24px)] flex-col gap-2.5 overflow-y-auto rounded-2xl border border-amber-500/45 bg-slate-950/85 p-3.5 shadow-2xl backdrop-blur-md">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-800/90 pb-2.5">
+              <div>
+                <h2 className="font-pixel text-xs tracking-wide text-amber-300 sm:text-sm">
+                  ŞANZIMAN AYARLARI
+                </h2>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Vites oranlarını ve son dişliyi pist stratejine göre ayarla.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleResetGearbox}
+                  className="rounded-lg border border-slate-700/80 bg-slate-900/90 px-2 py-1 font-pixel text-[9px] text-slate-200 transition hover:border-amber-400 hover:text-amber-300"
+                >
+                  Varsayılana Sıfırla
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveStation('none')}
+                  className="rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 font-pixel text-[10px] text-slate-300 transition hover:border-rose-400/80 hover:text-rose-200"
+                >
+                  ✕ KAPAT
+                </button>
+              </div>
+            </div>
+
+            {/* 6 Gear Ratio Sliders + Final Drive */}
+            <div className="space-y-1.5">
+              {car.gearbox.gearRatios.map((ratio, idx) => {
+                const bounds = GEAR_SLIDER_BOUNDS[idx];
+                const topKmh = Math.round(gearTopSpeeds[idx]);
+                return (
+                  <div
+                    key={idx}
+                    className="space-y-1 rounded-xl border border-slate-800 bg-slate-900/75 px-2.5 py-1.5"
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="flex items-center gap-1.5 font-pixel text-[10px] text-slate-200">
+                        <span
+                          className="inline-block h-2 w-2 rounded-xs"
+                          style={{ backgroundColor: GEAR_COLORS[idx] }}
+                        />
+                        {idx + 1}. Vites
+                      </span>
+                      <div className="flex items-center gap-2.5 font-mono text-[10px]">
+                        <span className="text-slate-400">
+                          Maks: <strong className="text-slate-200">{topKmh} km/s</strong>
+                        </span>
+                        <span className="min-w-[42px] text-right font-bold text-amber-300">
+                          {ratio.toFixed(3)}
+                        </span>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={bounds.min}
+                      max={bounds.max}
+                      step={0.01}
+                      value={ratio}
+                      onChange={(e) => handleGearRatioChange(idx, Number(e.target.value))}
+                      className="pixel-slider"
+                    />
                   </div>
+                );
+              })}
+
+              {/* Son Dişli (Final Drive) */}
+              <div className="space-y-1 rounded-xl border border-amber-500/40 bg-slate-900/80 px-2.5 py-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-pixel text-[10px] text-amber-300">
+                    Son Dişli (Final Drive)
+                  </span>
+                  <span className="font-mono text-[11px] font-bold text-amber-300">
+                    {car.gearbox.finalDrive.toFixed(2)}
+                  </span>
                 </div>
                 <input
                   type="range"
-                  min={bounds.min}
-                  max={bounds.max}
-                  step={0.01}
-                  value={ratio}
-                  onChange={(e) => handleGearRatioChange(idx, Number(e.target.value))}
+                  min={2.8}
+                  max={5.5}
+                  step={0.05}
+                  value={car.gearbox.finalDrive}
+                  onChange={(e) =>
+                    onUpdateGearbox({ finalDrive: Number(e.target.value) })
+                  }
                   className="pixel-slider"
                 />
+                <div className="flex justify-between text-[9px] text-slate-400">
+                  <span>2.80 (Yüksek Son Hız)</span>
+                  <span>5.50 (Seri İvmelenme)</span>
+                </div>
               </div>
-            );
-          })}
-
-          {/* Son Dişli (Final Drive) */}
-          <div className="pixel-inset space-y-1 border-amber-500/40 px-2.5 py-2">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-pixel text-amber-300">Son Dişli (Final Drive)</span>
-              <span className="font-mono font-bold text-amber-300">
-                {car.gearbox.finalDrive.toFixed(2)}
-              </span>
             </div>
-            <input
-              type="range"
-              min={2.8}
-              max={5.5}
-              step={0.05}
-              value={car.gearbox.finalDrive}
-              onChange={(e) =>
-                onUpdateGearbox({ finalDrive: Number(e.target.value) })
-              }
-              className="pixel-slider"
-            />
-            <div className="flex justify-between text-[10px] text-slate-400">
-              <span>2.80 (Yüksek Son Hız)</span>
-              <span>5.50 (Seri İvmelenme)</span>
+
+            {/* Live Vites - Hız Grafiği */}
+            <div className="mt-auto space-y-1 rounded-xl border border-slate-800 bg-slate-900/75 p-2.5">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="font-pixel text-sky-300">VİTES – HIZ GRAFİĞİ</span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  Redline: {perf.effectiveEngine.redlineRpm.toLocaleString('tr-TR')} RPM
+                </span>
+              </div>
+              <GearSpeedChart
+                gearRatios={car.gearbox.gearRatios}
+                gearTopSpeeds={gearTopSpeeds}
+                redlineRpm={perf.effectiveEngine.redlineRpm}
+                idleRpm={perf.effectiveEngine.idleRpm}
+                maxChartSpeed={maxChartSpeed}
+              />
             </div>
-          </div>
-        </div>
-
-        {/* Live Vites - Hız Grafiği (Gear Speed-RPM Chart) */}
-        <div className="pixel-inset mt-auto space-y-1.5 p-2.5">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-pixel text-sky-300">VİTES – HIZ GRAFİĞİ</span>
-            <span className="font-mono text-[10px] text-slate-400">
-              Redline: {perf.effectiveEngine.redlineRpm.toLocaleString('tr-TR')} RPM
-            </span>
-          </div>
-          <GearSpeedChart
-            gearRatios={car.gearbox.gearRatios}
-            gearTopSpeeds={gearTopSpeeds}
-            redlineRpm={perf.effectiveEngine.redlineRpm}
-            idleRpm={perf.effectiveEngine.idleRpm}
-            maxChartSpeed={maxChartSpeed}
-          />
-        </div>
-      </section>
-
-      {/* RIGHT PANEL: DİNAMOMETRE (Interactive Dyno Rollers & BG/Nm Curve) */}
-      <section className="pixel-panel flex flex-col gap-3 p-3.5 lg:col-span-7">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-          <div>
-            <h2 className="font-pixel text-sm text-sky-300">DİNAMOMETRE (DYNO TESTİ)</h2>
-            <p className="mt-0.5 text-[11px] text-slate-400">
-              Aracının gerçek tekerlek beygir (BG) ve tork (Nm) eğrisini ölç.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={dynoRunning}
-            onClick={handleStartDynoPull}
-            className={`pixel-btn px-4 py-2 font-pixel text-xs font-bold ${
-              dynoRunning
-                ? 'cursor-wait border-sky-400 bg-sky-900/50 text-sky-200'
-                : 'border-amber-400 bg-amber-500 text-slate-950 hover:bg-amber-400'
-            }`}
-          >
-            {dynoRunning ? 'ÖLÇÜM YAPILIYOR...' : 'DYNO TESTİ BAŞLAT'}
-          </button>
-        </div>
-
-        {/* Pixel-Art Car on Spinning Dyno Rollers */}
-        <div className="pixel-inset relative overflow-hidden bg-[#0a0e16] p-1.5">
-          <canvas
-            ref={canvasRef}
-            width={DYNO_CANVAS_W}
-            height={DYNO_CANVAS_H}
-            className="pixel-canvas mx-auto aspect-[960/408] w-full max-w-[680px] object-contain"
-          />
-
-          {/* Live Dyno Overlay Telemetry */}
-          <div className="pointer-events-none absolute top-2.5 right-3 flex items-center gap-2 font-mono text-[11px]">
-            <span className="border border-slate-700 bg-slate-950/90 px-2 py-0.5 text-amber-300">
-              {Math.round(liveDynoRpm).toLocaleString('tr-TR')} RPM
-            </span>
-            {perf.maxBoostPsi > 0 && (
-              <span className="border border-sky-500/60 bg-slate-950/90 px-2 py-0.5 text-sky-300">
-                {liveDynoPsi.toFixed(1)} PSI
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Peak Readout Cards */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <div className="pixel-inset border-amber-500/40 px-3 py-2">
-            <div className="text-[10px] tracking-wider text-slate-400">MAKS. GÜÇ</div>
-            <div className="mt-0.5 font-pixel text-sm text-amber-300">
-              {perf.peakHorsepowerBg} BG{' '}
-              <span className="font-mono text-[11px] text-slate-400">
-                @ {perf.peakHorsepowerRpm.toLocaleString('tr-TR')} RPM
-              </span>
-            </div>
-          </div>
-
-          <div className="pixel-inset border-sky-500/40 px-3 py-2">
-            <div className="text-[10px] tracking-wider text-slate-400">MAKS. TORK</div>
-            <div className="mt-0.5 font-pixel text-sm text-sky-300">
-              {perf.peakTorqueNm} Nm{' '}
-              <span className="font-mono text-[11px] text-slate-400">
-                @ {perf.peakTorqueRpm.toLocaleString('tr-TR')} RPM
-              </span>
-            </div>
-          </div>
-
-          <div className="pixel-inset px-3 py-2">
-            <div className="text-[10px] tracking-wider text-slate-400">
-              BESLEME & NİTRO
-            </div>
-            <div className="mt-0.5 font-pixel text-xs text-emerald-300">
-              {perf.maxBoostPsi > 0 ? `${perf.maxBoostPsi} PSI Turbo` : 'Atmosferik'}
-              {perf.nosBonusHp > 0 ? ` + ${perf.nosBonusHp} BG NOS` : ''}
-            </div>
-          </div>
-        </div>
-
-        {/* Live Animated BG & Nm Dyno Chart */}
-        <div className="pixel-inset flex flex-1 flex-col justify-between p-3">
-          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span className="font-pixel text-slate-200">
-              BEYGİR (BG) & TORK (Nm) EĞRİSİ
-            </span>
-            <div className="flex items-center gap-3 font-mono text-[10px]">
-              <span className="flex items-center gap-1 text-amber-300">
-                <span className="inline-block h-2 w-3 bg-amber-400" />
-                Beygir (BG)
-              </span>
-              <span className="flex items-center gap-1 text-sky-300">
-                <span className="inline-block h-2 w-3 bg-sky-400" />
-                Tork (Nm)
-              </span>
-            </div>
-          </div>
-
-          <DynoCurveChart
-            samples={dynoSamples}
-            revealFraction={dynoHasRun ? dynoProgress : 1}
-            redlineRpm={perf.effectiveEngine.redlineRpm}
-            peakBg={perf.peakHorsepowerBg}
-            peakBgRpm={perf.peakHorsepowerRpm}
-            peakTorque={perf.peakTorqueNm}
-            peakTorqueRpm={perf.peakTorqueRpm}
-            isRunning={dynoRunning}
-          />
-        </div>
-      </section>
+          </aside>
+        )}
+      </div>
     </div>
   );
 }
@@ -470,12 +732,12 @@ function GearSpeedChart({
   idleRpm,
   maxChartSpeed,
 }: GearSpeedChartProps) {
-  const W = 420;
-  const H = 165;
-  const padL = 34;
+  const W = 400;
+  const H = 148;
+  const padL = 32;
   const padR = 14;
   const padT = 14;
-  const padB = 22;
+  const padB = 20;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
@@ -483,8 +745,7 @@ function GearSpeedChart({
   const yOfRpm = (rpm: number) => padT + (1 - rpm / (redlineRpm + 500)) * plotH;
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-[168px] w-full">
-      {/* Horizontal RPM grid */}
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-[146px] w-full">
       {[2000, 4000, 6000, 8000].map((rpm) => {
         if (rpm > redlineRpm) return null;
         const y = yOfRpm(rpm);
@@ -512,7 +773,6 @@ function GearSpeedChart({
         );
       })}
 
-      {/* Redline dashed marker */}
       <line
         x1={padL}
         y1={yOfRpm(redlineRpm)}
@@ -523,7 +783,6 @@ function GearSpeedChart({
         strokeDasharray="3 3"
       />
 
-      {/* Vertical speed grid */}
       {[0, 60, 120, 180, 240, 300].map((spd) => {
         if (spd > maxChartSpeed) return null;
         const x = xOfSpeed(spd);
@@ -539,7 +798,7 @@ function GearSpeedChart({
             />
             <text
               x={x}
-              y={H - 7}
+              y={H - 6}
               textAnchor="middle"
               fontSize="8"
               fontFamily="monospace"
@@ -551,7 +810,6 @@ function GearSpeedChart({
         );
       })}
 
-      {/* Gear lines from start RPM to Redline top speed */}
       {gearRatios.map((ratio, idx) => {
         const topKmh = gearTopSpeeds[idx];
         const prevTopKmh = idx === 0 ? 0 : gearTopSpeeds[idx - 1];
@@ -567,7 +825,6 @@ function GearSpeedChart({
 
         return (
           <g key={idx}>
-            {/* Shift drop vertical guide */}
             {idx > 0 && (
               <line
                 x1={x0}
@@ -605,7 +862,7 @@ function GearSpeedChart({
 
       <text
         x={W - padR}
-        y={H - 7}
+        y={H - 6}
         textAnchor="end"
         fontSize="7.5"
         fontFamily="monospace"
@@ -638,12 +895,12 @@ function DynoCurveChart({
   peakTorqueRpm,
   isRunning,
 }: DynoCurveChartProps) {
-  const W = 560;
-  const H = 200;
-  const padL = 40;
-  const padR = 16;
-  const padT = 16;
-  const padB = 24;
+  const W = 400;
+  const H = 175;
+  const padL = 36;
+  const padR = 14;
+  const padT = 14;
+  const padB = 22;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
@@ -663,7 +920,10 @@ function DynoCurveChart({
   const yOfVal = (val: number) => padT + (1 - val / maxVal) * plotH;
 
   const bgPath = visibleSamples
-    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${xOfRpm(pt.rpm).toFixed(1)} ${yOfVal(pt.bg).toFixed(1)}`)
+    .map(
+      (pt, i) =>
+        `${i === 0 ? 'M' : 'L'} ${xOfRpm(pt.rpm).toFixed(1)} ${yOfVal(pt.bg).toFixed(1)}`
+    )
     .join(' ');
   const torquePath = visibleSamples
     .map(
@@ -676,8 +936,7 @@ function DynoCurveChart({
   const gridSteps = 4;
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-[205px] w-full">
-      {/* Horizontal value grid */}
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-[175px] w-full">
       {Array.from({ length: gridSteps + 1 }, (_, i) => {
         const val = Math.round((maxVal / gridSteps) * i);
         const y = yOfVal(val);
@@ -695,7 +954,7 @@ function DynoCurveChart({
               x={padL - 5}
               y={y + 3}
               textAnchor="end"
-              fontSize="8.5"
+              fontSize="8"
               fontFamily="monospace"
               fill="#94a3b8"
             >
@@ -705,7 +964,6 @@ function DynoCurveChart({
         );
       })}
 
-      {/* Vertical RPM grid */}
       {[2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000].map((rpm) => {
         if (rpm > redlineRpm) return null;
         const x = xOfRpm(rpm);
@@ -721,9 +979,9 @@ function DynoCurveChart({
             />
             <text
               x={x}
-              y={H - 7}
+              y={H - 6}
               textAnchor="middle"
-              fontSize="8.5"
+              fontSize="8"
               fontFamily="monospace"
               fill="#94a3b8"
             >
@@ -733,13 +991,9 @@ function DynoCurveChart({
         );
       })}
 
-      {/* Torque Curve (Sky) */}
-      <path d={torquePath} fill="none" stroke="#38bdf8" strokeWidth="2.5" />
+      <path d={torquePath} fill="none" stroke="#38bdf8" strokeWidth="2.4" />
+      <path d={bgPath} fill="none" stroke="#f59e0b" strokeWidth="2.6" />
 
-      {/* Horsepower Curve (Amber) */}
-      <path d={bgPath} fill="none" stroke="#f59e0b" strokeWidth="2.8" />
-
-      {/* Live sweep cursor during pull */}
       {isRunning && latestPt && (
         <g>
           <line
@@ -751,37 +1005,31 @@ function DynoCurveChart({
             strokeWidth="1"
             strokeDasharray="3 3"
           />
-          <circle
-            cx={xOfRpm(latestPt.rpm)}
-            cy={yOfVal(latestPt.bg)}
-            r="4"
-            fill="#fbbf24"
-          />
+          <circle cx={xOfRpm(latestPt.rpm)} cy={yOfVal(latestPt.bg)} r="3.8" fill="#fbbf24" />
           <circle
             cx={xOfRpm(latestPt.rpm)}
             cy={yOfVal(latestPt.torqueNm)}
-            r="4"
+            r="3.8"
             fill="#38bdf8"
           />
         </g>
       )}
 
-      {/* Peak markers once curve completes */}
       {!isRunning && (
         <g>
           <circle
             cx={xOfRpm(peakBgRpm)}
             cy={yOfVal(peakBg)}
-            r="4"
+            r="3.8"
             fill="#fbbf24"
             stroke="#0f172a"
-            strokeWidth="1.5"
+            strokeWidth="1.4"
           />
           <text
-            x={Math.min(W - 60, xOfRpm(peakBgRpm) - 6)}
-            y={Math.max(24, yOfVal(peakBg) - 8)}
+            x={Math.min(W - 44, xOfRpm(peakBgRpm) - 6)}
+            y={Math.max(22, yOfVal(peakBg) - 7)}
             textAnchor="end"
-            fontSize="8.5"
+            fontSize="8"
             fontFamily="monospace"
             fontWeight="bold"
             fill="#fde047"
@@ -792,16 +1040,16 @@ function DynoCurveChart({
           <circle
             cx={xOfRpm(peakTorqueRpm)}
             cy={yOfVal(peakTorque)}
-            r="3.8"
+            r="3.6"
             fill="#38bdf8"
             stroke="#0f172a"
-            strokeWidth="1.5"
+            strokeWidth="1.4"
           />
           <text
             x={xOfRpm(peakTorqueRpm)}
-            y={Math.min(H - 30, yOfVal(peakTorque) + 14)}
+            y={Math.min(H - 26, yOfVal(peakTorque) + 13)}
             textAnchor="middle"
-            fontSize="8.5"
+            fontSize="8"
             fontFamily="monospace"
             fontWeight="bold"
             fill="#7dd3fc"
@@ -814,7 +1062,55 @@ function DynoCurveChart({
   );
 }
 
-function renderDynoBay(
+function drawHotspotHighlight(
+  ctx: CanvasRenderingContext2D,
+  rect: RectBox,
+  colorRgb: string,
+  isHighlighted: boolean,
+  elapsedSec: number
+): void {
+  const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 3.2);
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.filter = 'none';
+  ctx.globalAlpha = 1;
+
+  if (isHighlighted) {
+    ctx.fillStyle = `rgba(${colorRgb}, 0.14)`;
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.strokeStyle = `rgba(${colorRgb}, 0.95)`;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2);
+  } else {
+    // Tasteful subtle breathing corner brackets so interactive stations are discoverable
+    const cornerAlpha = 0.38 + pulse * 0.28;
+    const cornerLen = 16;
+    ctx.strokeStyle = `rgba(${colorRgb}, ${cornerAlpha.toFixed(2)})`;
+    ctx.lineWidth = 2;
+    const { x, y, w, h } = rect;
+    ctx.beginPath();
+    // Top-left
+    ctx.moveTo(x, y + cornerLen);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + cornerLen, y);
+    // Top-right
+    ctx.moveTo(x + w - cornerLen, y);
+    ctx.lineTo(x + w, y);
+    ctx.lineTo(x + w, y + cornerLen);
+    // Bottom-right
+    ctx.moveTo(x + w, y + h - cornerLen);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x + w - cornerLen, y + h);
+    // Bottom-left
+    ctx.moveTo(x + cornerLen, y + h);
+    ctx.lineTo(x, y + h);
+    ctx.lineTo(x, y + h - cornerLen);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function renderEngineeringLab(
   ctx: CanvasRenderingContext2D,
   carRenderer: PixelArtCarRenderer,
   sim: {
@@ -822,147 +1118,163 @@ function renderDynoBay(
     wheelAngleRad: number;
     rollerAngleRad: number;
     flameTimerSec: number;
+    carCenterX: number;
+    activeStation: LabStation;
+    hoveredTarget: LabHoverTarget;
     car: Car;
     perf: ReturnType<typeof computeCarPerformance>;
   },
   elapsedSec: number
 ): void {
-  const W = DYNO_BASE_W;
-  const H = DYNO_BASE_H;
-  const floorY = 166;
-  const scale = DYNO_CAR_SCALE;
+  // ZERO COLOR REGRESSION GUARD: reset composite, filter, and alpha before drawing backdrop
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.filter = 'none';
+  ctx.globalAlpha = 1;
 
-  ctx.save();
+  if (labBackdropImg) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(labBackdropImg, 0, 0, LAB_WIDTH, LAB_HEIGHT);
+  } else {
+    ctx.fillStyle = '#0f1624';
+    ctx.fillRect(0, 0, LAB_WIDTH, LAB_HEIGHT);
+  }
+
+  // Reset cleanly and enable high-quality smoothing for interactive hotspots, rollers, shadows & HD car
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.filter = 'none';
+  ctx.globalAlpha = 1;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.scale(DYNO_SCENE_SCALE, DYNO_SCENE_SCALE);
 
-  // Back dyno room wall
-  ctx.fillStyle = '#111622';
-  ctx.fillRect(0, 0, W, floorY);
-  // Crisp industrial acoustic wall panels
-  for (let x = 0; x < W; x += 38) {
-    ctx.fillStyle = '#171f2f';
-    ctx.fillRect(x, 18, 32, floorY - 44);
-    ctx.fillStyle = '#0d121c';
-    ctx.fillRect(x + 32, 18, 6, floorY - 44);
-    // Acoustic rib detail
-    ctx.fillStyle = '#1e283b';
-    ctx.fillRect(x + 2, 20, 28, 2);
-  }
-  // Caution hazard stripe along lower dyno wall
-  ctx.fillStyle = '#d97706';
-  ctx.fillRect(0, floorY - 19, W, 9);
-  ctx.fillStyle = '#0f141e';
-  for (let x = 0; x < W; x += 18) {
-    ctx.fillRect(x, floorY - 19, 9, 9);
-  }
+  // Interactive glowing lab station hotspots
+  const dynoActive = sim.hoveredTarget === 'dyno' || sim.activeStation === 'dyno';
+  const gearboxActive =
+    sim.hoveredTarget === 'gearbox' || sim.activeStation === 'gearbox';
+  drawHotspotHighlight(ctx, DYNO_MONITORS_RECT, '34, 211, 238', dynoActive, elapsedSec);
+  drawHotspotHighlight(ctx, GEARBOX_CART_RECT, '251, 191, 36', gearboxActive, elapsedSec);
 
-  // Overhead dyno fan / studio LED fixture
-  ctx.fillStyle = '#1c2434';
-  ctx.fillRect(140, 9, 232, 10);
-  ctx.fillStyle = '#e0f2fe';
-  ctx.fillRect(152, 19, 208, 3);
-  ctx.fillStyle = 'rgba(186, 230, 253, 0.05)';
-  ctx.fillRect(114, 22, 284, floorY - 22);
-
-  // Brushed steel dyno deck floor
-  ctx.fillStyle = '#202836';
-  ctx.fillRect(0, floorY, W, H - floorY);
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(0, floorY, W, 3);
-
-  // Car placement centered on twin dyno rollers
+  // Compute exact 960x324 HD car placement on the white reflective studio floor pad
+  const bp = CAR_BLUEPRINTS[sim.car.bodyStyle];
+  const scale = LAB_CAR_SCALE;
   const scaledCarW = PixelArtCarRenderer.SPRITE_WIDTH * scale;
-  const carDestX = Math.round((W - scaledCarW) / 2);
-  const carDestY = Math.round(floorY - PixelArtCarRenderer.GROUND_Y * scale + 3);
+  const carDestX = Math.round(sim.carCenterX - scaledCarW / 2);
+  const carDestY = Math.round(LAB_FLOOR_Y - PixelArtCarRenderer.GROUND_Y * scale);
 
-  // Recessed roller pits directly beneath front & rear wheels
-  const wheelScreenXs = [
-    Math.round(carDestX + PixelArtCarRenderer.REAR_WHEEL_X * scale),
-    Math.round(carDestX + PixelArtCarRenderer.FRONT_WHEEL_X * scale),
-  ];
-  for (const wx of wheelScreenXs) {
-    // Dark recessed steel pit
-    ctx.fillStyle = '#080b12';
-    ctx.fillRect(wx - 35, floorY, 70, 26);
-    // Twin spinning knurled dyno drums under each wheel
-    const drumOffsets = [-18, 18];
-    for (const dx of drumOffsets) {
-      const cx = wx + dx;
-      const cy = floorY + 13;
-      ctx.fillStyle = '#b91c1c';
-      ctx.fillRect(cx - 13, cy - 10, 26, 20);
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(cx - 11, cy - 8, 22, 16);
-      // Rotating roller stripe to clearly show drum spin
-      const stripeShift = Math.round(Math.sin(sim.rollerAngleRad) * 6);
+  // Subtle recessed dyno roller pits beneath the driven axle(s)
+  const rearAxleX = Math.round(carDestX + bp.rearWheelX * scale);
+  const frontAxleX = Math.round(carDestX + bp.frontWheelX * scale);
+  const rollerAxles =
+    sim.car.drivetrain === 'FWD'
+      ? [frontAxleX]
+      : sim.car.drivetrain === 'RWD'
+        ? [rearAxleX]
+        : [rearAxleX, frontAxleX];
+
+  for (const ax of rollerAxles) {
+    ctx.save();
+    // Recessed brushed-steel dyno slot flush with the white lab pad
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(ax - 54, LAB_FLOOR_Y - 2, 108, 18);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(ax - 54, LAB_FLOOR_Y - 2, 108, 18);
+
+    // Twin spinning knurled dyno drums under the tire
+    for (const offset of [-24, 24]) {
+      const cx = ax + offset;
       ctx.fillStyle = '#334155';
-      ctx.fillRect(cx - 10, cy + stripeShift - 2, 20, 3);
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillRect(cx - 10, cy - 8, 20, 3);
+      ctx.fillRect(cx - 16, LAB_FLOOR_Y + 1, 32, 12);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(cx - 14, LAB_FLOOR_Y + 2, 28, 10);
+      const stripeShift = Math.round(Math.sin(sim.rollerAngleRad) * 4);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(cx - 13, LAB_FLOOR_Y + 6 + stripeShift, 26, 2);
     }
+    ctx.restore();
   }
 
-  // Heavy amber tie-down ratchet straps anchoring chassis to dyno deck
-  ctx.fillStyle = '#d97706';
-  for (let i = 0; i < 38; i++) {
-    ctx.fillRect(
-      Math.round(carDestX + 84 * scale - i),
-      Math.round(floorY - 22 + i * 0.68),
-      3,
-      3
-    );
-    ctx.fillRect(
-      Math.round(carDestX + 876 * scale + i),
-      Math.round(floorY - 22 + i * 0.68),
-      3,
-      3
-    );
-  }
+  // Soft vertical mirror floor reflection on the polished white lab pad
+  const idleBounce = sim.running ? Math.sin(elapsedSec * 60) * 1.1 : 0;
+  const carRenderState: CarRenderState = {
+    visual: { ...sim.car.visual, headlightsOn: false },
+    bodyStyle: sim.car.bodyStyle,
+    upgrades: sim.perf.visualUpgrades,
+    liveryPixels: sim.car.liveryPixels,
+    wheelAngleRad: sim.wheelAngleRad,
+    idleBouncePx: idleBounce,
+    elapsedSec,
+  };
 
-  // Render player's car with all live visual upgrades at 960x324 HD detail
-  const idleBounce = sim.running ? Math.sin(elapsedSec * 58) * 0.7 : 0;
-  carRenderer.renderTo(
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.filter = 'none';
+  ctx.globalAlpha = 1;
+  carRenderer.renderReflectionTo(
     ctx,
     carDestX,
-    carDestY,
-    {
-      visual: sim.car.visual,
-      bodyStyle: sim.car.bodyStyle,
-      upgrades: sim.perf.visualUpgrades,
-      liveryPixels: sim.car.liveryPixels,
-      wheelAngleRad: sim.wheelAngleRad,
-      idleBouncePx: idleBounce,
-      elapsedSec,
-    },
-    scale
+    LAB_FLOOR_Y,
+    carRenderState,
+    scale,
+    0.22
   );
 
-  // Dramatic redline dyno exhaust flame burst
+  // Grounded radial contact shadow beneath chassis & tires
+  ctx.save();
+  const shadowGrad = ctx.createRadialGradient(
+    sim.carCenterX,
+    LAB_FLOOR_Y + 1,
+    30,
+    sim.carCenterX,
+    LAB_FLOOR_Y + 1,
+    scaledCarW * 0.48
+  );
+  shadowGrad.addColorStop(0, 'rgba(6, 10, 18, 0.62)');
+  shadowGrad.addColorStop(0.7, 'rgba(6, 10, 18, 0.34)');
+  shadowGrad.addColorStop(1, 'rgba(6, 10, 18, 0)');
+  ctx.fillStyle = shadowGrad;
+  ctx.beginPath();
+  ctx.ellipse(sim.carCenterX, LAB_FLOOR_Y + 1, scaledCarW * 0.46, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Render active 960x324 HD car with intact clear-coat shader & visual upgrades
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.filter = 'none';
+  ctx.globalAlpha = 1;
+  carRenderer.renderTo(ctx, carDestX, carDestY, carRenderState, scale);
+
+  // Redline dyno exhaust backfire flame burst anchored cleanly at per-model exhaust tip
   if (sim.flameTimerSec > 0) {
-    const shiftY = Math.round(
+    const rideShiftY = Math.round(
       PixelArtCarRenderer.getRideShiftY(sim.car.visual.rideHeightPx) * scale
     );
     const tipX = Math.round(
       carDestX +
-        (sim.perf.visualUpgrades.hasTitaniumExhaust
-          ? PixelArtCarRenderer.EXHAUST_TIP_X - 12
-          : PixelArtCarRenderer.EXHAUST_TIP_X) *
+        (sim.perf.visualUpgrades.hasTitaniumExhaust ? bp.exhaustX - 10 : bp.exhaustX) *
           scale
     );
-    const tipY = Math.round(carDestY + PixelArtCarRenderer.EXHAUST_TIP_Y * scale + shiftY);
-    const len = Math.round((24 + Math.random() * 18) * scale * 3);
+    const tipY = Math.round(carDestY + bp.exhaustY * scale + rideShiftY + idleBounce);
+    const flameLen = Math.round((56 + Math.random() * 44) * scale);
 
-    ctx.fillStyle = '#ea580c';
-    ctx.fillRect(tipX - len, tipY - 5, len, 10);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(tipX - Math.round(len * 0.65), tipY - 3, Math.round(len * 0.65), 7);
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(tipX - Math.round(len * 0.4), tipY - 2, Math.round(len * 0.4), 4);
+    ctx.save();
+    ctx.fillStyle = 'rgba(234, 88, 12, 0.92)';
+    ctx.beginPath();
+    ctx.ellipse(tipX - flameLen * 0.5, tipY, flameLen * 0.52, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.95)';
+    ctx.beginPath();
+    ctx.ellipse(tipX - flameLen * 0.35, tipY, flameLen * 0.36, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.95)';
+    ctx.beginPath();
+    ctx.ellipse(tipX - flameLen * 0.2, tipY, flameLen * 0.2, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(tipX - 6, tipY - 1, 6, 3);
+    ctx.beginPath();
+    ctx.ellipse(tipX - 8, tipY, 8, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
-
-  ctx.restore();
 }

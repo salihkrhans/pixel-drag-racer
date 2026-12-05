@@ -603,6 +603,7 @@ export default function App() {
           <TuningAndDynoScreen
             car={activeCar}
             onUpdateGearbox={handleUpdateGearbox}
+            onReturnGarage={() => setActiveScreen('garage')}
           />
         )}
       </main>
