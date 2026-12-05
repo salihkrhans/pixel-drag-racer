@@ -14,7 +14,12 @@ const GARAGE_SLIDE_DISTANCE_PX = 88;
 const GARAGE_PAINT_TRANSITION_SEC = 0.18;
 
 export type GarageViewMode = 'exterior' | 'interior';
-export type GarageHoverTarget = 'garage-door' | 'race-zone' | string | null;
+export type GarageHoverTarget =
+  | 'workshop-door'
+  | 'dyno-door'
+  | 'race-zone'
+  | string
+  | null;
 
 export interface RectBox {
   x: number;
@@ -81,15 +86,23 @@ function preloadGarageBackdropsOnce(): void {
   });
 }
 
-/** Clickable glowing workshop bay doors in 1280x720 Exterior logical coordinates */
-export const EXTERIOR_GARAGE_DOOR_RECT: RectBox = {
-  x: 368,
-  y: 290,
-  w: 588,
-  h: 194,
+/** Clickable left warm-amber workshop bay door (MODİFİYE ATÖLYESİ) in 1280x720 */
+export const EXTERIOR_WORKSHOP_DOOR_RECT: RectBox = {
+  x: 370,
+  y: 292,
+  w: 234,
+  h: 192,
 };
 
-/** Clickable right-hand yellow-and-black striped launch zone (YARIŞ ALANI) in 1280x720 */
+/** Clickable right cyan dyno & transmission bay door (DYNO & ŞANZIMAN) in 1280x720 */
+export const EXTERIOR_DYNO_DOOR_RECT: RectBox = {
+  x: 716,
+  y: 292,
+  w: 238,
+  h: 192,
+};
+
+/** Clickable right-hand yellow-and-black striped launch zone (PİSTE ÇIK) in 1280x720 */
 export const EXTERIOR_RACE_ZONE_RECT: RectBox = {
   x: 855,
   y: 496,
@@ -179,7 +192,8 @@ export class GarageSceneRenderer {
     ctx.globalAlpha = 1;
 
     const extImg = loadedBackdrops.get('exterior');
-    const doorHovered = state.hoveredTarget === 'garage-door';
+    const workshopDoorHovered = state.hoveredTarget === 'workshop-door';
+    const dynoDoorHovered = state.hoveredTarget === 'dyno-door';
     const raceHovered = state.hoveredTarget === 'race-zone';
 
     if (extImg) {
@@ -194,7 +208,11 @@ export class GarageSceneRenderer {
       ctx.scale(SCENE_SCALE, SCENE_SCALE);
       this.drawOverpassDistantTraffic(ctx, state.elapsedSec);
       this.drawSodiumStreetlightPools(ctx, state.elapsedSec);
-      this.drawIlluminatedGarageSign(ctx, state.elapsedSec, doorHovered);
+      this.drawIlluminatedGarageSign(
+        ctx,
+        state.elapsedSec,
+        workshopDoorHovered || dynoDoorHovered
+      );
       ctx.restore();
     }
 
@@ -205,24 +223,55 @@ export class GarageSceneRenderer {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    // Subtle interactive glow highlight on open workshop bays when hovered
-    if (doorHovered) {
+    // Crisp hover highlight strictly on Left Warm-Amber Bay Door (MODİFİYE ATÖLYESİ)
+    if (workshopDoorHovered) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.08)';
+      ctx.fillRect(
+        EXTERIOR_WORKSHOP_DOOR_RECT.x,
+        EXTERIOR_WORKSHOP_DOOR_RECT.y,
+        EXTERIOR_WORKSHOP_DOOR_RECT.w,
+        EXTERIOR_WORKSHOP_DOOR_RECT.h
+      );
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.92)';
       ctx.lineWidth = 2.5;
-      ctx.strokeRect(370, 294, 232, 188);
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
-      ctx.strokeRect(718, 294, 234, 188);
+      ctx.strokeRect(
+        EXTERIOR_WORKSHOP_DOOR_RECT.x + 1,
+        EXTERIOR_WORKSHOP_DOOR_RECT.y + 1,
+        EXTERIOR_WORKSHOP_DOOR_RECT.w - 2,
+        EXTERIOR_WORKSHOP_DOOR_RECT.h - 2
+      );
       ctx.restore();
     }
 
-    // Subtle interactive amber highlight along the right-hand launch lane when hovered
+    // Crisp hover highlight strictly on Right Cyan Bay Door (DYNO & ŞANZIMAN)
+    if (dynoDoorHovered) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.09)';
+      ctx.fillRect(
+        EXTERIOR_DYNO_DOOR_RECT.x,
+        EXTERIOR_DYNO_DOOR_RECT.y,
+        EXTERIOR_DYNO_DOOR_RECT.w,
+        EXTERIOR_DYNO_DOOR_RECT.h
+      );
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.92)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(
+        EXTERIOR_DYNO_DOOR_RECT.x + 1,
+        EXTERIOR_DYNO_DOOR_RECT.y + 1,
+        EXTERIOR_DYNO_DOOR_RECT.w - 2,
+        EXTERIOR_DYNO_DOOR_RECT.h - 2
+      );
+      ctx.restore();
+    }
+
+    // Crisp hover highlight along Right Yellow-Black Striped Launch Lane (PİSTE ÇIK)
     if (raceHovered) {
       ctx.save();
       const grad = ctx.createLinearGradient(855, 500, 1280, 720);
-      grad.addColorStop(0, 'rgba(245, 158, 11, 0.04)');
+      grad.addColorStop(0, 'rgba(245, 158, 11, 0.06)');
       grad.addColorStop(0.5, 'rgba(245, 158, 11, 0.16)');
-      grad.addColorStop(1, 'rgba(245, 158, 11, 0.24)');
+      grad.addColorStop(1, 'rgba(245, 158, 11, 0.26)');
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.moveTo(780, 496);
@@ -231,6 +280,9 @@ export class GarageSceneRenderer {
       ctx.lineTo(1065, 720);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
       ctx.restore();
     }
 

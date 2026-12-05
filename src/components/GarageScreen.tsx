@@ -12,11 +12,12 @@ import {
   getClassBadgeTheme,
 } from '../engine/PerformanceCalculator';
 import {
-  EXTERIOR_GARAGE_DOOR_RECT,
+  EXTERIOR_DYNO_DOOR_RECT,
   EXTERIOR_HEIGHT,
   EXTERIOR_PARKING_SLOTS,
   EXTERIOR_RACE_ZONE_RECT,
   EXTERIOR_WIDTH,
+  EXTERIOR_WORKSHOP_DOOR_RECT,
   GarageSceneRenderer,
   INTERIOR_HEIGHT,
   INTERIOR_WIDTH,
@@ -243,7 +244,8 @@ export function GarageScreen({
         }
       }
 
-      if (pointInRect(lx, ly, EXTERIOR_GARAGE_DOOR_RECT)) return 'garage-door';
+      if (pointInRect(lx, ly, EXTERIOR_WORKSHOP_DOOR_RECT)) return 'workshop-door';
+      if (pointInRect(lx, ly, EXTERIOR_DYNO_DOOR_RECT)) return 'dyno-door';
       if (pointInRect(lx, ly, EXTERIOR_RACE_ZONE_RECT)) return 'race-zone';
 
       return null;
@@ -260,11 +262,15 @@ export function GarageScreen({
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const hit = hitTestExterior(e);
     if (!hit) return;
-    if (hit === 'garage-door') {
+    if (hit === 'workshop-door') {
       setViewMode('interior');
       setActiveDockPanel(null);
       stateRef.current.hoveredTarget = null;
       setHoveredTarget(null);
+    } else if (hit === 'dyno-door') {
+      stateRef.current.hoveredTarget = null;
+      setHoveredTarget(null);
+      onGoToTuning();
     } else if (hit === 'race-zone') {
       onGoToRace();
     } else {
@@ -292,18 +298,20 @@ export function GarageScreen({
   const rideHeightMm = car.visual.rideHeightPx * 10;
   const formattedMm = rideHeightMm > 0 ? `+${rideHeightMm} mm` : `${rideHeightMm} mm`;
 
-  const exteriorHintTr = useMemo(() => {
-    if (hoveredTarget === 'garage-door') return 'İç Atölyeye Gir';
-    if (hoveredTarget === 'race-zone') return 'Yarış Alanına Çık (1/4 Mil)';
-    if (hoveredTarget) {
-      const hoveredCar = garageCars.find((c) => c.id === hoveredTarget);
-      if (hoveredCar) {
-        return hoveredCar.id === car.id
-          ? `${hoveredCar.name} • Aktif Araç`
-          : `${hoveredCar.name} aracını seç`;
-      }
+  const hoveredParkedCarHintTr = useMemo(() => {
+    if (
+      !hoveredTarget ||
+      hoveredTarget === 'workshop-door' ||
+      hoveredTarget === 'dyno-door' ||
+      hoveredTarget === 'race-zone'
+    ) {
+      return null;
     }
-    return null;
+    const hoveredCar = garageCars.find((c) => c.id === hoveredTarget);
+    if (!hoveredCar) return null;
+    return hoveredCar.id === car.id
+      ? `${hoveredCar.name} • Aktif Araç`
+      : `${hoveredCar.name} aracını seç`;
   }, [hoveredTarget, garageCars, car.id]);
 
   return (
@@ -449,14 +457,35 @@ export function GarageScreen({
         </div>
 
         {/* ============================================================= */}
-        {/* 2. EXTERIOR OVERLAYS — HOVER HINT & LAUNCH ZONE CTA           */}
+        {/* 2. EXTERIOR OVERLAYS — ZONE HOVER PILLS & LAUNCH CTA          */}
         {/* ============================================================= */}
         {viewMode === 'exterior' && (
           <>
-            {/* Compact bottom-left interactive hover indicator */}
-            {exteriorHintTr && (
+            {/* Floating Turkish pill label on Left Warm-Amber Bay Door hover */}
+            {hoveredTarget === 'workshop-door' && (
+              <div className="pointer-events-none absolute top-[36.5%] left-[38%] z-20 -translate-x-1/2 -translate-y-1/2 animate-fadeIn rounded-full border border-amber-400/90 bg-slate-950/88 px-3.5 py-1.5 font-pixel text-[11px] tracking-wider text-amber-300 shadow-lg shadow-amber-500/25 backdrop-blur-md">
+                MODİFİYE ATÖLYESİ
+              </div>
+            )}
+
+            {/* Floating Turkish pill label on Right Cyan Bay Door hover */}
+            {hoveredTarget === 'dyno-door' && (
+              <div className="pointer-events-none absolute top-[36.5%] left-[65.2%] z-20 -translate-x-1/2 -translate-y-1/2 animate-fadeIn rounded-full border border-cyan-400/90 bg-slate-950/88 px-3.5 py-1.5 font-pixel text-[11px] tracking-wider text-cyan-300 shadow-lg shadow-cyan-500/25 backdrop-blur-md">
+                DYNO & ŞANZIMAN
+              </div>
+            )}
+
+            {/* Floating Turkish pill label on Right Striped Launch Lane hover */}
+            {hoveredTarget === 'race-zone' && (
+              <div className="pointer-events-none absolute top-[76%] left-[82%] z-20 -translate-x-1/2 -translate-y-1/2 animate-fadeIn rounded-full border border-amber-400/90 bg-slate-950/88 px-3.5 py-1.5 font-pixel text-[11px] tracking-wider text-amber-300 shadow-lg shadow-amber-500/25 backdrop-blur-md">
+                PİSTE ÇIK
+              </div>
+            )}
+
+            {/* Compact bottom-left indicator when hovering a parked car */}
+            {hoveredParkedCarHintTr && (
               <div className="pointer-events-none absolute bottom-3 left-3 z-20 rounded-full border border-amber-400/60 bg-slate-950/80 px-3.5 py-1.5 font-pixel text-[10px] tracking-wider text-amber-300 shadow-lg backdrop-blur-md">
-                {exteriorHintTr}
+                {hoveredParkedCarHintTr}
               </div>
             )}
 
@@ -467,7 +496,7 @@ export function GarageScreen({
               className="absolute right-3 bottom-3 z-20 flex items-center gap-2 rounded-xl border border-amber-400/90 bg-slate-950/85 px-4 py-2 font-pixel text-[11px] font-bold tracking-[0.1em] text-amber-300 shadow-xl shadow-black/60 backdrop-blur-md transition-all duration-200 hover:bg-amber-400 hover:text-slate-950"
             >
               <span className="h-2 w-2 rounded-full bg-current" />
-              YARIŞ ALANI →
+              PİSTE ÇIK →
             </button>
           </>
         )}
