@@ -196,10 +196,12 @@ export function TuningAndDynoScreen({
     running: false,
     pullTimeSec: 0,
     wheelAngleRad: 0.25,
+    wheelSpinSpeed: 0,
     rollerAngleRad: 0,
     flameTimerSec: 0,
     carCenterX: LAB_CENTER_X_IDLE,
     entryElapsedSec: 0,
+    lastEntryOffsetX: -LAB_ENTRY_DISTANCE_PX,
     liftProgress: 0,
     liftTarget: 0,
     pendingDynoPull: false,
@@ -275,12 +277,31 @@ export function TuningAndDynoScreen({
         const sim = labSimRef.current;
         const eng = sim.perf.effectiveEngine;
 
-        // Drive-in arrival timer (650ms cubic-out roll onto lab pad)
+        // Drive-in arrival timer (650ms cubic-out roll onto lab pad) + explicit wheelSpinRad integration
+        const bp = CAR_BLUEPRINTS[sim.car.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
+        const effectiveWheelRadiusPx = Math.max(24, bp.wheelRadius * LAB_CAR_SCALE);
+        let frameSpinSpeed = 0;
+
         if (sim.entryElapsedSec < LAB_ENTRY_DURATION_SEC) {
           sim.entryElapsedSec = Math.min(
             LAB_ENTRY_DURATION_SEC,
             sim.entryElapsedSec + dt
           );
+          const entryT = sim.entryElapsedSec / LAB_ENTRY_DURATION_SEC;
+          const entryEased = 1 - Math.pow(1 - entryT, 3);
+          const nextOffsetX = -LAB_ENTRY_DISTANCE_PX * (1 - entryEased);
+          const deltaX = nextOffsetX - sim.lastEntryOffsetX;
+          sim.lastEntryOffsetX = nextOffsetX;
+          if (Math.abs(deltaX) > 0.001) {
+            const dAngle = deltaX / effectiveWheelRadiusPx;
+            sim.wheelAngleRad = (sim.wheelAngleRad + dAngle) % (Math.PI * 2);
+            frameSpinSpeed = dAngle / Math.max(1 / 120, dt);
+          }
+        } else if (sim.lastEntryOffsetX !== 0) {
+          const deltaX = 0 - sim.lastEntryOffsetX;
+          sim.lastEntryOffsetX = 0;
+          sim.wheelAngleRad =
+            (sim.wheelAngleRad + deltaX / effectiveWheelRadiusPx) % (Math.PI * 2);
         }
 
         // Smooth 900ms hydraulic lift pump progress (0 -> 1 or 1 -> 0)
@@ -327,6 +348,7 @@ export function TuningAndDynoScreen({
           const angularVel = 8 + sweep * 68;
           sim.wheelAngleRad = (sim.wheelAngleRad + angularVel * dt) % (Math.PI * 2);
           sim.rollerAngleRad = (sim.rollerAngleRad - angularVel * 1.4 * dt) % (Math.PI * 2);
+          frameSpinSpeed = angularVel;
 
           soundEngine.updateEngine({
             rpm: currentRpm,
@@ -365,9 +387,19 @@ export function TuningAndDynoScreen({
         } else if (sim.flameTimerSec > 0) {
           sim.wheelAngleRad = (sim.wheelAngleRad + 22 * dt) % (Math.PI * 2);
           sim.rollerAngleRad = (sim.rollerAngleRad - 30 * dt) % (Math.PI * 2);
+          frameSpinSpeed = 22;
         }
+        sim.wheelSpinSpeed = frameSpinSpeed;
       },
       onRender: (_alpha, elapsedSec) => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const targetW = Math.round(LAB_WIDTH * dpr);
+        const targetH = Math.round(LAB_HEIGHT * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         renderEngineeringLab(ctx, carRenderer, labSimRef.current, elapsedSec);
       },
     });
@@ -1220,6 +1252,7 @@ function renderEngineeringLab(
   sim: {
     running: boolean;
     wheelAngleRad: number;
+    wheelSpinSpeed: number;
     rollerAngleRad: number;
     flameTimerSec: number;
     carCenterX: number;
@@ -1266,7 +1299,6 @@ function renderEngineeringLab(
   const entryRawT = Math.max(0, Math.min(1, sim.entryElapsedSec / LAB_ENTRY_DURATION_SEC));
   const entryEased = 1 - Math.pow(1 - entryRawT, 3);
   const entryOffsetX = Math.round(-LAB_ENTRY_DISTANCE_PX * (1 - entryEased));
-  const entryWheelSpinRad = (LAB_ENTRY_DISTANCE_PX * entryEased) / 44;
 
   let entryBrakePitchRad = 0;
   let entrySettleBouncePx = 0;
@@ -1422,7 +1454,8 @@ function renderEngineeringLab(
     bodyStyle: sim.car.bodyStyle,
     upgrades: sim.perf.visualUpgrades,
     liveryPixels: sim.car.liveryPixels,
-    wheelAngleRad: sim.wheelAngleRad + entryWheelSpinRad,
+    wheelAngleRad: sim.wheelAngleRad,
+    wheelSpinSpeed: sim.wheelSpinSpeed,
     idleBouncePx: idleBounce,
     elapsedSec,
   };

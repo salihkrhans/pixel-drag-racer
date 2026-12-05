@@ -32,6 +32,8 @@ export interface CarRenderState {
   liveryPixels?: Record<string, string>;
   /** Wheel rotation angle in radians (clockwise positive) */
   wheelAngleRad: number;
+  /** Optional angular speed (rad/s) for speed-dependent rotational spoke-blur arc */
+  wheelSpinSpeed?: number;
   /** Subtle vertical chassis vibration offset */
   idleBouncePx?: number;
   /** Elapsed simulation seconds for subtle exhaust/light accents */
@@ -906,6 +908,7 @@ export class PixelArtCarRenderer {
     }
 
     // Layer 3: Ultra-detailed 132x132 spinning wheels, cross-drilled/slotted rotors & Brembo calipers
+    const wheelSpinSpeed = state.wheelSpinSpeed ?? 0;
     this.drawWheelAssemblyHd(
       ctx,
       axles.rearWheelX,
@@ -914,7 +917,8 @@ export class PixelArtCarRenderer {
       state.visual.wheelStyleId,
       state.visual.caliperColor,
       state.wheelAngleRad,
-      false
+      false,
+      wheelSpinSpeed
     );
     this.drawWheelAssemblyHd(
       ctx,
@@ -924,7 +928,8 @@ export class PixelArtCarRenderer {
       state.visual.wheelStyleId,
       state.visual.caliperColor,
       state.wheelAngleRad,
-      true
+      true,
+      wheelSpinSpeed
     );
 
     // Layer 4: HD PNG Sprite Compositor OR Smooth HD 2D Automotive Blueprint Renderer
@@ -1170,9 +1175,14 @@ export class PixelArtCarRenderer {
     wheelStyle: WheelStyleId,
     caliperColor: string,
     angleRad: number,
-    isFront: boolean
+    isFront: boolean,
+    spinSpeedRadSec = 0
   ): void {
-    const preset = WHEEL_PRESET_MAP[wheelStyle];
+    const preset = WHEEL_PRESET_MAP[wheelStyle] ?? {
+      rimHex: '#cbd5e1',
+      spokeHex: '#94a3b8',
+      accentHex: '#f1f5f9',
+    };
     const r = radius;
     const rimOuterR = r * 0.72;
     const rimInnerR = r * 0.625;
@@ -1308,7 +1318,12 @@ export class PixelArtCarRenderer {
       caliperColor
     );
 
-    // 5. 3D Shaded Rotating Forged Wheel Spokes
+    // 5. 3D Shaded Rotating Forged Wheel Spokes (clipped strictly inside inner rim radius * 0.78)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.78, 0, Math.PI * 2);
+    ctx.clip();
+
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(angleRad);
@@ -1316,9 +1331,53 @@ export class PixelArtCarRenderer {
       this.drawSpokesTE37Hd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
     } else if (wheelStyle === 'bbs-mesh') {
       this.drawSpokesBBSMeshHd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
-    } else {
+    } else if (wheelStyle === 'deep-5spoke') {
       this.drawSpokesDeep5Hd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
+    } else {
+      // Stock OEM multi-spoke alloy wheel face fallback
+      this.drawSpokesTE37Hd(ctx, r, '#e2e8f0', '#94a3b8', '#ffffff');
     }
+
+    // Crisp rotating multi-lug center hub, valve-stem glint & speed-dependent rotational spoke-blur arc
+    if (Math.abs(angleRad) > 0.001) {
+      const hubBoltR = r * 0.135;
+      const lugDotR = Math.max(1.3, r * 0.026);
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5;
+        ctx.fillStyle = i === 0 ? '#f8fafc' : '#cbd5e1';
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * hubBoltR, Math.sin(a) * hubBoltR, lugDotR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Asymmetric forged rim-barrel specular valve-stem notch so rotation reads at any speed
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+      ctx.beginPath();
+      ctx.arc(rimInnerR * 0.9, 0, Math.max(1.6, r * 0.034), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Speed-dependent rotational spoke-blur & cross-drilled rotor glint arcs
+      const blurStrength = Math.max(
+        0.14,
+        Math.min(0.65, Math.abs(spinSpeedRadSec) / 28)
+      );
+      const blurArcSpan = 0.28 + blurStrength * 0.55;
+      for (let k = 0; k < 3; k++) {
+        const baseA = (k * Math.PI * 2) / 3;
+        ctx.strokeStyle = `rgba(241, 245, 249, ${(0.22 + blurStrength * 0.35).toFixed(2)})`;
+        ctx.lineWidth = Math.max(2, r * 0.055);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.48, baseA, baseA + blurArcSpan);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(148, 163, 184, ${(0.18 + blurStrength * 0.28).toFixed(2)})`;
+        ctx.lineWidth = Math.max(1.5, r * 0.04);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.33, baseA + 0.4, baseA + 0.4 + blurArcSpan * 0.75);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
     ctx.restore();
 
     // 6. Deep-Dish Polished Alloy Outer Rim Barrel & Studio Top Specular Arc

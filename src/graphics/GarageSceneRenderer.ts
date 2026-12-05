@@ -1,21 +1,35 @@
 import { computeCarPerformance } from '../engine/PerformanceCalculator';
+import { CAR_BLUEPRINTS } from './carBlueprints';
 import { PixelArtCarRenderer, type CarRenderState } from './PixelArtCarRenderer';
 import type {
   Car,
   CarBodyStyle,
   CarVisualConfig,
   CarVisualUpgrades,
+  DrivetrainType,
   GarageThemeId,
   PaintColorId,
+  PerformanceClass,
 } from '../types/game';
 
 const GARAGE_CAR_TRANSITION_SEC = 0.28;
-const GARAGE_SLIDE_DISTANCE_PX = 88;
+const GARAGE_SLIDE_DISTANCE_PX = 140;
 const GARAGE_PAINT_TRANSITION_SEC = 0.18;
 const GARAGE_ENTRY_DURATION_SEC = 0.75;
 const GARAGE_ENTRY_DISTANCE_PX = 420;
 
-interface NightMeetNpcSpec {
+export interface NightMeetNpcSpec {
+  id: string;
+  name: string;
+  performanceClass: PerformanceClass;
+  performanceRating: number;
+  drivetrain: DrivetrainType;
+  peakHorsepowerBg: number;
+  peakTorqueNm: number;
+  totalWeightKg: number;
+  maxBoostPsi: number;
+  nosBonusHp: number;
+  nosDurationSec: number;
   bodyStyle: CarBodyStyle;
   fallbackBodyStyle: CarBodyStyle;
   paintColorId: PaintColorId;
@@ -26,16 +40,32 @@ interface NightMeetNpcSpec {
   centerX: number;
   groundY: number;
   scale: number;
+  verticalScale: number;
   flipX: boolean;
+  hitbox: RectBox;
 }
 
-/** 5 pre-tuned underground meet show cars parked along the Night Meet stalls */
-const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
-  // Back-left stall under warm sodium light
+/**
+ * 5 pre-tuned underground meet show cars arranged across an elevated ~22-degree
+ * overpass camera layout (far row -> mid row -> front-left bay) with zero overlap.
+ */
+export const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
+  // Far Back Row (y = 458, scale = 0.43, vertical foreshortening = 0.92)
   {
+    id: 'npc-supra',
+    name: '1995 Supra RZ Twin-Turbo',
+    performanceClass: 'S',
+    performanceRating: 685,
+    drivetrain: 'RWD',
+    peakHorsepowerBg: 640,
+    peakTorqueNm: 710,
+    totalWeightKg: 1420,
+    maxBoostPsi: 26,
+    nosBonusHp: 120,
+    nosDurationSec: 4,
     bodyStyle: 'supra-rz',
     fallbackBodyStyle: 'nsx-r',
-    paintColorId: 'sunburst-yellow',
+    paintColorId: 'sunburst-yellow', // British Racing Green
     wheelStyleId: 'te37-6spoke',
     caliperColor: '#ef4444',
     rideHeightPx: -3,
@@ -46,13 +76,25 @@ const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
       hasCarbonHood: true,
       hasCarbonWing: true,
     },
-    centerX: 392,
+    centerX: 345,
     groundY: 458,
-    scale: 0.42,
+    scale: 0.43,
+    verticalScale: 0.92,
     flipX: false,
+    hitbox: { x: 205, y: 372, w: 280, h: 90 },
   },
-  // Back-right stall facing aisle
   {
+    id: 'npc-r32',
+    name: '1992 Skyline GT-R R32',
+    performanceClass: 'A',
+    performanceRating: 590,
+    drivetrain: 'AWD',
+    peakHorsepowerBg: 545,
+    peakTorqueNm: 605,
+    totalWeightKg: 1390,
+    maxBoostPsi: 22,
+    nosBonusHp: 80,
+    nosDurationSec: 3.5,
     bodyStyle: 'skyline-r32',
     fallbackBodyStyle: 'evo-vii',
     paintColorId: 'midnight-purple',
@@ -66,13 +108,26 @@ const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
       hasCarbonHood: false,
       hasCarbonWing: false,
     },
-    centerX: 888,
+    centerX: 935,
     groundY: 458,
-    scale: 0.42,
+    scale: 0.43,
+    verticalScale: 0.92,
     flipX: true,
+    hitbox: { x: 795, y: 372, w: 280, h: 90 },
   },
-  // Mid-left stall under amber overpass beam
+  // Middle Row (y = 538, scale = 0.56, vertical foreshortening = 0.95)
   {
+    id: 'npc-rx7',
+    name: '1997 RX-7 FD3S Tek Turbo',
+    performanceClass: 'A',
+    performanceRating: 545,
+    drivetrain: 'RWD',
+    peakHorsepowerBg: 495,
+    peakTorqueNm: 465,
+    totalWeightKg: 1210,
+    maxBoostPsi: 20,
+    nosBonusHp: 60,
+    nosDurationSec: 3,
     bodyStyle: 'rx7-fd',
     fallbackBodyStyle: 'nsx-r',
     paintColorId: 'milano-red',
@@ -86,13 +141,25 @@ const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
       hasCarbonHood: true,
       hasCarbonWing: true,
     },
-    centerX: 248,
-    groundY: 518,
-    scale: 0.52,
+    centerX: 295,
+    groundY: 538,
+    scale: 0.56,
+    verticalScale: 0.95,
     flipX: false,
+    hitbox: { x: 112, y: 432, w: 366, h: 110 },
   },
-  // Mid-right stall under cyan neon glow
   {
+    id: 'npc-s15',
+    name: '2000 Silvia S15 Spec-R',
+    performanceClass: 'B',
+    performanceRating: 470,
+    drivetrain: 'RWD',
+    peakHorsepowerBg: 410,
+    peakTorqueNm: 445,
+    totalWeightKg: 1195,
+    maxBoostPsi: 18,
+    nosBonusHp: 0,
+    nosDurationSec: 0,
     bodyStyle: 'silvia-s15',
     fallbackBodyStyle: 'porsche-930',
     paintColorId: 'bayside-blue',
@@ -106,13 +173,26 @@ const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
       hasCarbonHood: false,
       hasCarbonWing: true,
     },
-    centerX: 1032,
-    groundY: 518,
-    scale: 0.52,
+    centerX: 985,
+    groundY: 538,
+    scale: 0.56,
+    verticalScale: 0.95,
     flipX: true,
+    hitbox: { x: 802, y: 432, w: 366, h: 110 },
   },
-  // Outer near-left stall peeking behind the foreground bay
+  // Foreground Left Bay (y = 652, scale = 0.72)
   {
+    id: 'npc-e30',
+    name: '1989 Bimmer E30 M-Tech',
+    performanceClass: 'B',
+    performanceRating: 420,
+    drivetrain: 'RWD',
+    peakHorsepowerBg: 355,
+    peakTorqueNm: 385,
+    totalWeightKg: 1160,
+    maxBoostPsi: 14,
+    nosBonusHp: 0,
+    nosDurationSec: 0,
     bodyStyle: 'e30-coupe',
     fallbackBodyStyle: 'm3-e46',
     paintColorId: 'championship-white',
@@ -126,12 +206,42 @@ const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
       hasCarbonHood: false,
       hasCarbonWing: false,
     },
-    centerX: 132,
-    groundY: 582,
-    scale: 0.58,
+    centerX: 245,
+    groundY: 652,
+    scale: 0.72,
+    verticalScale: 0.98,
     flipX: false,
+    hitbox: { x: 16, y: 520, w: 458, h: 138 },
   },
 ];
+
+export const NIGHT_MEET_HERO_HITBOX: RectBox = {
+  x: 472,
+  y: 514,
+  w: 586,
+  h: 164,
+};
+
+export function hitTestNightMeetScene(px: number, py: number): string | 'hero' | null {
+  // Check hero car first since it sits closest in the foreground
+  if (
+    px >= NIGHT_MEET_HERO_HITBOX.x &&
+    px <= NIGHT_MEET_HERO_HITBOX.x + NIGHT_MEET_HERO_HITBOX.w &&
+    py >= NIGHT_MEET_HERO_HITBOX.y &&
+    py <= NIGHT_MEET_HERO_HITBOX.y + NIGHT_MEET_HERO_HITBOX.h
+  ) {
+    return 'hero';
+  }
+  // Check NPC cars front-to-back so closer cars win overlapping boundary clicks
+  for (let i = NIGHT_MEET_NPC_CARS.length - 1; i >= 0; i--) {
+    const npc = NIGHT_MEET_NPC_CARS[i];
+    const b = npc.hitbox;
+    if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
+      return npc.id;
+    }
+  }
+  return null;
+}
 
 export type GarageViewMode = 'exterior' | 'interior';
 export type GarageHoverTarget =
@@ -166,6 +276,8 @@ export interface InteriorGarageRenderState {
   idleBouncePx: number;
   transitionDirection?: 1 | -1;
   entryTriggerId?: number;
+  hoveredNpcId?: string | null;
+  selectedNpcId?: string | null;
   elapsedSec: number;
 }
 
@@ -278,6 +390,11 @@ export class GarageSceneRenderer {
   // Smooth 750ms cubic-out driving arrival animation when entering Interior or switching themes
   private lastEntryTriggerId: number | null = null;
   private entryStartSec = -10;
+  // Explicit per-frame wheelSpinRad integration (deltaX / effectiveWheelRadiusPx)
+  private interiorWheelSpinRad = 0;
+  private lastEntryOffsetX = 0;
+  private lastSlideOffsetX = 0;
+  private lastInteriorElapsedSec = 0;
 
   constructor() {
     preloadGarageBackdropsOnce();
@@ -934,20 +1051,34 @@ export class GarageSceneRenderer {
 
     const isNightMeet = themeKey === 'night-meet';
 
-    // In GECE BULUŞMASI, populate background & side stalls with 5 pre-tuned NPC show cars
+    // In GECE BULUŞMASI, populate elevated parking stalls with 5 pre-tuned interactive NPC show cars
     if (isNightMeet) {
-      this.renderNightMeetNpcCars(ctx, state.bodyStyle, state.elapsedSec);
+      this.renderNightMeetNpcCars(
+        ctx,
+        state.bodyStyle,
+        state.hoveredNpcId ?? null,
+        state.selectedNpcId ?? null,
+        state.elapsedSec
+      );
     }
 
-    // Centered foreground bay placement (hero centered on wet tarmac in Night Meet)
-    const carScale = 0.78; // 960x324 -> 749px wide
-    const carCenterX = isNightMeet ? 640 : 566;
+    // Elevated foreground hero bay placement (front-right/center in Night Meet, center bay in Workshop)
+    const carScale = isNightMeet ? 0.86 : 0.78;
+    const carCenterX = isNightMeet ? 765 : 566;
     const carDestX = Math.round(
       carCenterX - (PixelArtCarRenderer.SPRITE_WIDTH * carScale) / 2
     );
-    const carFloorY = isNightMeet ? 632 : 594;
+    const carFloorY = isNightMeet ? 668 : 594;
     const carDestY = carFloorY - Math.round(PixelArtCarRenderer.GROUND_Y * carScale);
     const baseReflectionAlpha = isNightMeet ? 0.26 : 0.23;
+
+    const bp = CAR_BLUEPRINTS[state.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
+    const effectiveWheelRadiusPx = Math.max(24, bp.wheelRadius * carScale);
+    const dtFrame = Math.max(
+      1 / 120,
+      Math.min(0.05, state.elapsedSec - this.lastInteriorElapsedSec)
+    );
+    this.lastInteriorElapsedSec = state.elapsedSec;
 
     // Detect arrival trigger (entering Interior from Exterior or switching ATÖLYE <-> GECE BULUŞMASI)
     const triggerId = state.entryTriggerId ?? 0;
@@ -955,6 +1086,8 @@ export class GarageSceneRenderer {
       this.lastEntryTriggerId = triggerId;
       this.entryStartSec = state.elapsedSec;
       this.outgoingInteriorCarState = null;
+      this.lastEntryOffsetX = -GARAGE_ENTRY_DISTANCE_PX;
+      this.lastSlideOffsetX = 0;
     }
 
     const entryRawT = Math.max(
@@ -962,8 +1095,14 @@ export class GarageSceneRenderer {
       Math.min(1, (state.elapsedSec - this.entryStartSec) / GARAGE_ENTRY_DURATION_SEC)
     );
     const entryEased = 1 - Math.pow(1 - entryRawT, 3);
-    const entryOffsetX = Math.round(-GARAGE_ENTRY_DISTANCE_PX * (1 - entryEased));
-    const entryWheelSpinRad = (GARAGE_ENTRY_DISTANCE_PX * entryEased) / 44;
+    const entryOffsetX = -GARAGE_ENTRY_DISTANCE_PX * (1 - entryEased);
+    const entryDeltaX = entryOffsetX - this.lastEntryOffsetX;
+    this.lastEntryOffsetX = entryOffsetX;
+    if (Math.abs(entryDeltaX) > 0.001) {
+      this.interiorWheelSpinRad += entryDeltaX / effectiveWheelRadiusPx;
+    }
+    const entrySpinSpeed =
+      entryRawT < 1 ? (entryDeltaX / effectiveWheelRadiusPx) / dtFrame : 0;
 
     // Subtle brake suspension nose-dip & settle near the end of arrival
     let entryBrakePitchRad = 0;
@@ -985,7 +1124,8 @@ export class GarageSceneRenderer {
       bodyStyle: state.bodyStyle,
       upgrades: state.upgrades,
       liveryPixels: state.liveryPixels,
-      wheelAngleRad: state.wheelAngleRad + entryWheelSpinRad,
+      wheelAngleRad: state.wheelAngleRad + this.interiorWheelSpinRad,
+      wheelSpinSpeed: entrySpinSpeed,
       idleBouncePx: state.idleBouncePx + entrySettleBouncePx,
       elapsedSec: state.elapsedSec,
     };
@@ -1001,6 +1141,7 @@ export class GarageSceneRenderer {
       };
       this.interiorTransitionStartSec = state.elapsedSec;
       this.interiorTransitionDir = state.transitionDirection ?? 1;
+      this.lastSlideOffsetX = this.interiorTransitionDir * GARAGE_SLIDE_DISTANCE_PX;
       this.outgoingInteriorPaintId = null;
       this.lastInteriorPaintId = currentPaintId;
     } else if (
@@ -1212,18 +1353,33 @@ export class GarageSceneRenderer {
     };
 
     if (this.outgoingInteriorCarState && rawCarT < 1 && entryRawT >= 1) {
-      const outDx = Math.round(
-        -this.interiorTransitionDir * GARAGE_SLIDE_DISTANCE_PX * carEased
-      );
-      const inDx = Math.round(
-        this.interiorTransitionDir * GARAGE_SLIDE_DISTANCE_PX * (1 - carEased)
-      );
-      drawBayCar(this.outgoingInteriorCarState, outDx, 1 - carEased, null, 1);
-      drawBayCar(incomingState, inDx, carEased, null, 1);
+      const outDx = -this.interiorTransitionDir * GARAGE_SLIDE_DISTANCE_PX * carEased;
+      const inDx = this.interiorTransitionDir * GARAGE_SLIDE_DISTANCE_PX * (1 - carEased);
+      const slideDeltaX = inDx - this.lastSlideOffsetX;
+      this.lastSlideOffsetX = inDx;
+      if (Math.abs(slideDeltaX) > 0.001) {
+        this.interiorWheelSpinRad += slideDeltaX / effectiveWheelRadiusPx;
+      }
+      const slideSpinSpeed = (slideDeltaX / effectiveWheelRadiusPx) / dtFrame;
+
+      const outState: CarRenderState = {
+        ...this.outgoingInteriorCarState,
+        wheelAngleRad:
+          this.outgoingInteriorCarState.wheelAngleRad + outDx / effectiveWheelRadiusPx,
+        wheelSpinSpeed: slideSpinSpeed,
+      };
+      const inState: CarRenderState = {
+        ...incomingState,
+        wheelAngleRad: state.wheelAngleRad + this.interiorWheelSpinRad,
+        wheelSpinSpeed: slideSpinSpeed,
+      };
+
+      drawBayCar(outState, Math.round(outDx), 1 - carEased, null, 1);
+      drawBayCar(inState, Math.round(inDx), carEased, null, 1);
     } else {
       drawBayCar(
         incomingState,
-        entryOffsetX,
+        Math.round(entryOffsetX),
         1,
         this.outgoingInteriorPaintId,
         paintEased
@@ -1234,6 +1390,8 @@ export class GarageSceneRenderer {
   private renderNightMeetNpcCars(
     ctx: CanvasRenderingContext2D,
     playerBodyStyle: CarBodyStyle,
+    hoveredNpcId: string | null,
+    selectedNpcId: string | null,
     elapsedSec: number
   ): void {
     for (const npc of NIGHT_MEET_NPC_CARS) {
@@ -1244,6 +1402,8 @@ export class GarageSceneRenderer {
       const drawY = Math.round(
         npc.groundY - PixelArtCarRenderer.GROUND_Y * npc.scale
       );
+      const isHovered = hoveredNpcId === npc.id;
+      const isSelected = selectedNpcId === npc.id;
 
       const renderState: CarRenderState = {
         visual: {
@@ -1266,6 +1426,33 @@ export class GarageSceneRenderer {
       ctx.globalAlpha = 1;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
+
+      // Crisp cyan/amber ground selection halo when hovered or inspected
+      if (isHovered || isSelected) {
+        const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 4.5);
+        const haloRx = scaledW * 0.44;
+        const haloRy = Math.max(12, Math.round(24 * npc.scale));
+        ctx.save();
+        ctx.strokeStyle = isSelected
+          ? `rgba(34, 211, 238, ${(0.78 + pulse * 0.22).toFixed(2)})`
+          : `rgba(251, 191, 36, ${(0.72 + pulse * 0.22).toFixed(2)})`;
+        ctx.lineWidth = isSelected ? 2.8 : 2.2;
+        ctx.fillStyle = isSelected
+          ? 'rgba(34, 211, 238, 0.14)'
+          : 'rgba(251, 191, 36, 0.1)';
+        ctx.beginPath();
+        ctx.ellipse(npc.centerX, npc.groundY + 2, haloRx, haloRy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Subtle elevated ~22-deg vertical foreshortening anchored cleanly at groundY
+      if (npc.verticalScale < 1) {
+        ctx.translate(0, npc.groundY);
+        ctx.scale(1, npc.verticalScale);
+        ctx.translate(0, -npc.groundY);
+      }
 
       if (npc.flipX) {
         ctx.translate(npc.centerX * 2, 0);
@@ -1298,7 +1485,7 @@ export class GarageSceneRenderer {
         npc.groundY,
         renderState,
         npc.scale,
-        0.19
+        0.2
       );
 
       // Render intact HD tuned NPC car sprite
@@ -1321,8 +1508,8 @@ export class GarageSceneRenderer {
         headY + 2,
         Math.round(32 * npc.scale)
       );
-      parkGlow.addColorStop(0, 'rgba(255, 248, 210, 0.72)');
-      parkGlow.addColorStop(0.45, 'rgba(253, 224, 130, 0.26)');
+      parkGlow.addColorStop(0, 'rgba(255, 248, 210, 0.74)');
+      parkGlow.addColorStop(0.45, 'rgba(253, 224, 130, 0.28)');
       parkGlow.addColorStop(1, 'rgba(253, 224, 130, 0)');
       ctx.fillStyle = parkGlow;
       ctx.beginPath();
@@ -1335,16 +1522,16 @@ export class GarageSceneRenderer {
         6,
         headX + 52 * npc.scale,
         npc.groundY + 6,
-        Math.round(92 * npc.scale)
+        Math.round(96 * npc.scale)
       );
-      floorGlow.addColorStop(0, 'rgba(254, 240, 175, 0.16)');
+      floorGlow.addColorStop(0, 'rgba(254, 240, 175, 0.17)');
       floorGlow.addColorStop(1, 'rgba(254, 240, 175, 0)');
       ctx.fillStyle = floorGlow;
       ctx.beginPath();
       ctx.ellipse(
         headX + 52 * npc.scale,
         npc.groundY + 6,
-        Math.round(92 * npc.scale),
+        Math.round(96 * npc.scale),
         Math.round(14 * npc.scale),
         0,
         0,
