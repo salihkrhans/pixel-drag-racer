@@ -15,8 +15,8 @@ import type {
 const GARAGE_CAR_TRANSITION_SEC = 0.28;
 const GARAGE_SLIDE_DISTANCE_PX = 140;
 const GARAGE_PAINT_TRANSITION_SEC = 0.18;
-const GARAGE_ENTRY_DURATION_SEC = 0.75;
-const GARAGE_ENTRY_DISTANCE_PX = 420;
+const GARAGE_ENTRY_DURATION_SEC = 1.35;
+const GARAGE_ENTRY_DISTANCE_PX = 680;
 
 export interface NightMeetNpcSpec {
   id: string;
@@ -47,42 +47,11 @@ export interface NightMeetNpcSpec {
 
 /**
  * 5 pre-tuned underground meet show cars arranged across an elevated ~22-degree
- * overpass camera layout (far row -> mid row -> front-left bay) with zero overlap.
+ * overpass camera layout (3 back stalls + 2 front flank stalls around the center hero bay)
+ * strictly on the wet asphalt (y >= 475) with generous clearance and zero overlap.
  */
 export const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
-  // Far Back Row (y = 458, scale = 0.43, vertical foreshortening = 0.92)
-  {
-    id: 'npc-supra',
-    name: '1995 Supra RZ Twin-Turbo',
-    performanceClass: 'S',
-    performanceRating: 685,
-    drivetrain: 'RWD',
-    peakHorsepowerBg: 640,
-    peakTorqueNm: 710,
-    totalWeightKg: 1420,
-    maxBoostPsi: 26,
-    nosBonusHp: 120,
-    nosDurationSec: 4,
-    bodyStyle: 'supra-rz',
-    fallbackBodyStyle: 'nsx-r',
-    paintColorId: 'sunburst-yellow', // British Racing Green
-    wheelStyleId: 'te37-6spoke',
-    caliperColor: '#ef4444',
-    rideHeightPx: -3,
-    upgrades: {
-      intercoolerSize: 'large',
-      exhaustLevel: 2,
-      hasTitaniumExhaust: true,
-      hasCarbonHood: true,
-      hasCarbonWing: true,
-    },
-    centerX: 345,
-    groundY: 458,
-    scale: 0.43,
-    verticalScale: 0.92,
-    flipX: false,
-    hitbox: { x: 205, y: 372, w: 280, h: 90 },
-  },
+  // 1. Back-Center Stall (skyline-r32, Purple — furthest back, drawn first)
   {
     id: 'npc-r32',
     name: '1992 Skyline GT-R R32',
@@ -108,14 +77,47 @@ export const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
       hasCarbonHood: false,
       hasCarbonWing: false,
     },
-    centerX: 935,
-    groundY: 458,
-    scale: 0.43,
-    verticalScale: 0.92,
-    flipX: true,
-    hitbox: { x: 795, y: 372, w: 280, h: 90 },
+    centerX: 640,
+    groundY: 475,
+    scale: 0.31,
+    verticalScale: 0.9,
+    flipX: false,
+    hitbox: { x: 515, y: 398, w: 250, h: 82 },
   },
-  // Middle Row (y = 538, scale = 0.56, vertical foreshortening = 0.95)
+  // 2. Back-Left Stall (supra-rz, Green)
+  {
+    id: 'npc-supra',
+    name: '1995 Supra RZ Twin-Turbo',
+    performanceClass: 'S',
+    performanceRating: 685,
+    drivetrain: 'RWD',
+    peakHorsepowerBg: 640,
+    peakTorqueNm: 710,
+    totalWeightKg: 1420,
+    maxBoostPsi: 26,
+    nosBonusHp: 120,
+    nosDurationSec: 4,
+    bodyStyle: 'supra-rz',
+    fallbackBodyStyle: 'nsx-r',
+    paintColorId: 'sunburst-yellow', // British Racing Green
+    wheelStyleId: 'te37-6spoke',
+    caliperColor: '#ef4444',
+    rideHeightPx: -3,
+    upgrades: {
+      intercoolerSize: 'large',
+      exhaustLevel: 2,
+      hasTitaniumExhaust: true,
+      hasCarbonHood: true,
+      hasCarbonWing: true,
+    },
+    centerX: 295,
+    groundY: 485,
+    scale: 0.33,
+    verticalScale: 0.9,
+    flipX: false,
+    hitbox: { x: 165, y: 405, w: 260, h: 86 },
+  },
+  // 3. Back-Right Stall (rx7-fd, Red)
   {
     id: 'npc-rx7',
     name: '1997 RX-7 FD3S Tek Turbo',
@@ -141,46 +143,14 @@ export const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
       hasCarbonHood: true,
       hasCarbonWing: true,
     },
-    centerX: 295,
-    groundY: 538,
-    scale: 0.56,
-    verticalScale: 0.95,
-    flipX: false,
-    hitbox: { x: 112, y: 432, w: 366, h: 110 },
-  },
-  {
-    id: 'npc-s15',
-    name: '2000 Silvia S15 Spec-R',
-    performanceClass: 'B',
-    performanceRating: 470,
-    drivetrain: 'RWD',
-    peakHorsepowerBg: 410,
-    peakTorqueNm: 445,
-    totalWeightKg: 1195,
-    maxBoostPsi: 18,
-    nosBonusHp: 0,
-    nosDurationSec: 0,
-    bodyStyle: 'silvia-s15',
-    fallbackBodyStyle: 'porsche-930',
-    paintColorId: 'bayside-blue',
-    wheelStyleId: 'te37-6spoke',
-    caliperColor: '#38bdf8',
-    rideHeightPx: -3,
-    upgrades: {
-      intercoolerSize: 'large',
-      exhaustLevel: 2,
-      hasTitaniumExhaust: true,
-      hasCarbonHood: false,
-      hasCarbonWing: true,
-    },
     centerX: 985,
-    groundY: 538,
-    scale: 0.56,
-    verticalScale: 0.95,
+    groundY: 485,
+    scale: 0.33,
+    verticalScale: 0.9,
     flipX: true,
-    hitbox: { x: 802, y: 432, w: 366, h: 110 },
+    hitbox: { x: 855, y: 405, w: 260, h: 86 },
   },
-  // Foreground Left Bay (y = 652, scale = 0.72)
+  // 4. Front-Left Stall (e30-coupe, White)
   {
     id: 'npc-e30',
     name: '1989 Bimmer E30 M-Tech',
@@ -206,20 +176,53 @@ export const NIGHT_MEET_NPC_CARS: ReadonlyArray<NightMeetNpcSpec> = [
       hasCarbonHood: false,
       hasCarbonWing: false,
     },
-    centerX: 245,
-    groundY: 652,
-    scale: 0.72,
-    verticalScale: 0.98,
+    centerX: 215,
+    groundY: 615,
+    scale: 0.42,
+    verticalScale: 0.9,
     flipX: false,
-    hitbox: { x: 16, y: 520, w: 458, h: 138 },
+    hitbox: { x: 52, y: 515, w: 326, h: 106 },
+  },
+  // 5. Front-Right Stall (silvia-s15, Blue)
+  {
+    id: 'npc-s15',
+    name: '2000 Silvia S15 Spec-R',
+    performanceClass: 'B',
+    performanceRating: 470,
+    drivetrain: 'RWD',
+    peakHorsepowerBg: 410,
+    peakTorqueNm: 445,
+    totalWeightKg: 1195,
+    maxBoostPsi: 18,
+    nosBonusHp: 0,
+    nosDurationSec: 0,
+    bodyStyle: 'silvia-s15',
+    fallbackBodyStyle: 'porsche-930',
+    paintColorId: 'bayside-blue',
+    wheelStyleId: 'te37-6spoke',
+    caliperColor: '#38bdf8',
+    rideHeightPx: -3,
+    upgrades: {
+      intercoolerSize: 'large',
+      exhaustLevel: 2,
+      hasTitaniumExhaust: true,
+      hasCarbonHood: false,
+      hasCarbonWing: true,
+    },
+    centerX: 1065,
+    groundY: 615,
+    scale: 0.42,
+    verticalScale: 0.9,
+    flipX: true,
+    hitbox: { x: 902, y: 515, w: 326, h: 106 },
   },
 ];
 
 export const NIGHT_MEET_HERO_HITBOX: RectBox = {
-  x: 472,
-  y: 514,
-  w: 586,
-  h: 164,
+  x: 422,
+  y: 522,
+  w: 436,
+  h: 140,
 };
 
 export function hitTestNightMeetScene(px: number, py: number): string | 'hero' | null {
@@ -1029,7 +1032,22 @@ export class GarageSceneRenderer {
     if (themeImg) {
       // Render selected 1280x720 32-bit pixel-art interior backdrop with crisp pixel edges
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(themeImg, 0, 0, INTERIOR_WIDTH, INTERIOR_HEIGHT);
+      if (themeKey === 'night-meet') {
+        // Crop top 36px of Night Meet backdrop to pitch the camera downward onto the wet deck
+        ctx.drawImage(
+          themeImg,
+          0,
+          36,
+          INTERIOR_WIDTH,
+          INTERIOR_HEIGHT - 36,
+          0,
+          0,
+          INTERIOR_WIDTH,
+          INTERIOR_HEIGHT
+        );
+      } else {
+        ctx.drawImage(themeImg, 0, 0, INTERIOR_WIDTH, INTERIOR_HEIGHT);
+      }
     } else {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
@@ -1062,13 +1080,14 @@ export class GarageSceneRenderer {
       );
     }
 
-    // Elevated foreground hero bay placement (front-right/center in Night Meet, center bay in Workshop)
-    const carScale = isNightMeet ? 0.86 : 0.78;
-    const carCenterX = isNightMeet ? 765 : 566;
+    // Elevated foreground hero bay placement (front-center bay in Night Meet, center bay in Workshop)
+    const carScale = isNightMeet ? 0.56 : 0.78;
+    const carVerticalScale = isNightMeet ? 0.9 : 0.93;
+    const carCenterX = isNightMeet ? 640 : 566;
     const carDestX = Math.round(
       carCenterX - (PixelArtCarRenderer.SPRITE_WIDTH * carScale) / 2
     );
-    const carFloorY = isNightMeet ? 668 : 594;
+    const carFloorY = isNightMeet ? 655 : 594;
     const carDestY = carFloorY - Math.round(PixelArtCarRenderer.GROUND_Y * carScale);
     const baseReflectionAlpha = isNightMeet ? 0.26 : 0.23;
 
@@ -1202,24 +1221,26 @@ export class GarageSceneRenderer {
       const centerX = x + (PixelArtCarRenderer.SPRITE_WIDTH * carScale) / 2;
 
       // Grounded radial contact shadow beneath the hero vehicle
+      const shadowRx = Math.round(PixelArtCarRenderer.SPRITE_WIDTH * carScale * 0.46);
+      const shadowRy = Math.max(12, Math.round(24 * carScale));
       ctx.save();
       ctx.globalCompositeOperation = 'source-over';
       ctx.filter = 'none';
       ctx.globalAlpha = alpha;
       const shGrad = ctx.createRadialGradient(
         centerX,
-        carFloorY + 4,
-        42,
+        carFloorY + 3,
+        Math.round(shadowRx * 0.14),
         centerX,
-        carFloorY + 4,
-        348
+        carFloorY + 3,
+        shadowRx
       );
       shGrad.addColorStop(0, 'rgba(2, 4, 10, 0.78)');
       shGrad.addColorStop(0.65, 'rgba(3, 6, 12, 0.42)');
       shGrad.addColorStop(1, 'rgba(3, 6, 12, 0)');
       ctx.fillStyle = shGrad;
       ctx.beginPath();
-      ctx.ellipse(centerX, carFloorY + 4, 348, 22, 0, 0, Math.PI * 2);
+      ctx.ellipse(centerX, carFloorY + 3, shadowRx, shadowRy, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
@@ -1231,6 +1252,10 @@ export class GarageSceneRenderer {
         ctx.globalCompositeOperation = 'source-over';
         ctx.filter = 'none';
         ctx.globalAlpha = drawAlpha;
+        // Apply subtle elevated-camera vertical foreshortening anchored at ground line
+        ctx.translate(0, carFloorY);
+        ctx.scale(1, carVerticalScale);
+        ctx.translate(0, -carFloorY);
         if (Math.abs(entryBrakePitchRad) > 0.0002) {
           const pivotX = x + PixelArtCarRenderer.SPRITE_WIDTH * carScale * 0.55;
           const pivotY = carFloorY - 26;
@@ -1239,6 +1264,28 @@ export class GarageSceneRenderer {
           ctx.translate(-pivotX, -pivotY);
         }
         this.carRenderer.renderTo(ctx, x, carDestY, rState, carScale);
+
+        // Crisp overhead top-edge roof/hood specular strip in GECE BULUŞMASI
+        if (isNightMeet) {
+          const rideShift = PixelArtCarRenderer.getRideShiftY(
+            rState.visual.rideHeightPx,
+            rState.idleBouncePx ?? 0
+          );
+          const roofY = carDestY + (88 + rideShift) * carScale;
+          const hoodY = carDestY + (142 + rideShift) * carScale;
+          const specGrad = ctx.createLinearGradient(
+            centerX - shadowRx * 0.4,
+            roofY,
+            centerX + shadowRx * 0.4,
+            roofY
+          );
+          specGrad.addColorStop(0, 'rgba(186, 230, 253, 0)');
+          specGrad.addColorStop(0.5, 'rgba(224, 242, 254, 0.34)');
+          specGrad.addColorStop(1, 'rgba(254, 240, 175, 0)');
+          ctx.fillStyle = specGrad;
+          ctx.fillRect(centerX - shadowRx * 0.32, roofY, shadowRx * 0.64, Math.max(1.5, 2.5 * carScale));
+          ctx.fillRect(centerX + shadowRx * 0.16, hoodY, shadowRx * 0.38, Math.max(1.2, 2 * carScale));
+        }
         ctx.restore();
       };
 
@@ -1493,6 +1540,33 @@ export class GarageSceneRenderer {
       ctx.filter = 'none';
       ctx.globalAlpha = 1;
       this.carRenderer.renderTo(ctx, drawX, drawY, renderState, npc.scale);
+
+      // Subtle overhead top-edge roof/hood specular highlight strip for elevated angle depth
+      const npcRideShift = PixelArtCarRenderer.getRideShiftY(npc.rideHeightPx);
+      const npcRoofY = drawY + (88 + npcRideShift) * npc.scale;
+      const npcHoodY = drawY + (142 + npcRideShift) * npc.scale;
+      const npcSpec = ctx.createLinearGradient(
+        npc.centerX - shadowRx * 0.36,
+        npcRoofY,
+        npc.centerX + shadowRx * 0.36,
+        npcRoofY
+      );
+      npcSpec.addColorStop(0, 'rgba(224, 242, 254, 0)');
+      npcSpec.addColorStop(0.5, 'rgba(224, 242, 254, 0.28)');
+      npcSpec.addColorStop(1, 'rgba(254, 240, 175, 0)');
+      ctx.fillStyle = npcSpec;
+      ctx.fillRect(
+        npc.centerX - shadowRx * 0.3,
+        npcRoofY,
+        shadowRx * 0.6,
+        Math.max(1.2, 2.2 * npc.scale)
+      );
+      ctx.fillRect(
+        npc.centerX + shadowRx * 0.14,
+        npcHoodY,
+        shadowRx * 0.34,
+        Math.max(1, 1.8 * npc.scale)
+      );
 
       // Subtle warm parking-light halo & wet-tarmac light sheen
       const rideShiftY = PixelArtCarRenderer.getRideShiftY(npc.rideHeightPx);

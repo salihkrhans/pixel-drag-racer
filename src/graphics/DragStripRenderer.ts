@@ -856,6 +856,8 @@ export class DragStripRenderer {
           upgrades: frame.rivalUpgrades,
           liveryPixels: frame.rivalCar.liveryPixels,
           wheelAngleRad: frame.rivalState.wheelAngleRad,
+          wheelSpinSpeed:
+            frame.rivalState.speedMs / Math.max(0.24, frame.rivalCar.wheelRadiusM),
           idleBouncePx: idleBounce,
           elapsedSec: frame.elapsedSec,
         },
@@ -920,6 +922,8 @@ export class DragStripRenderer {
         upgrades: frame.playerUpgrades,
         liveryPixels: frame.playerCar.liveryPixels,
         wheelAngleRad: frame.playerState.wheelAngleRad,
+        wheelSpinSpeed:
+          frame.playerState.speedMs / Math.max(0.24, frame.playerCar.wheelRadiusM),
         idleBouncePx: launchSquat,
         elapsedSec: frame.elapsedSec,
       },

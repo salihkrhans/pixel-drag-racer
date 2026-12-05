@@ -191,6 +191,7 @@ export class HighwayRenderer {
                 upgrades: rUpgrades,
                 liveryPixels: rCar.liveryPixels,
                 wheelAngleRad: rState.wheelAngleRad,
+                wheelSpinSpeed: rState.speedMs / Math.max(0.24, rCar.wheelRadiusM),
                 elapsedSec: frame.elapsedSec,
               },
               sc
@@ -256,6 +257,8 @@ export class HighwayRenderer {
             upgrades: frame.playerUpgrades,
             liveryPixels: frame.playerCar.liveryPixels,
             wheelAngleRad: frame.playerState.wheelAngleRad,
+            wheelSpinSpeed:
+              frame.playerState.speedMs / Math.max(0.24, frame.playerCar.wheelRadiusM),
             idleBouncePx:
               frame.playerState.nosActive || frame.playerState.revLimiterActive
                 ? Math.sin(frame.elapsedSec * 48) * 0.6

@@ -34,8 +34,8 @@ const LAB_FLOOR_Y = 590;
 const LAB_CAR_SCALE = 0.74; // 960x324 HD car -> 710px wide on 1280x720 lab floor
 const LAB_CENTER_X_IDLE = 640;
 const LAB_CENTER_X_SHIFTED = 415;
-const LAB_ENTRY_DURATION_SEC = 0.65;
-const LAB_ENTRY_DISTANCE_PX = 420;
+const LAB_ENTRY_DURATION_SEC = 1.35;
+const LAB_ENTRY_DISTANCE_PX = 680;
 const HYDRAULIC_LIFT_DURATION_SEC = 0.9;
 const HYDRAULIC_LIFT_MAX_PX = 72;
 const DYNO_PULL_DURATION_SEC = 3.0;
@@ -294,14 +294,13 @@ export function TuningAndDynoScreen({
           sim.lastEntryOffsetX = nextOffsetX;
           if (Math.abs(deltaX) > 0.001) {
             const dAngle = deltaX / effectiveWheelRadiusPx;
-            sim.wheelAngleRad = (sim.wheelAngleRad + dAngle) % (Math.PI * 2);
+            sim.wheelAngleRad += dAngle;
             frameSpinSpeed = dAngle / Math.max(1 / 120, dt);
           }
         } else if (sim.lastEntryOffsetX !== 0) {
           const deltaX = 0 - sim.lastEntryOffsetX;
           sim.lastEntryOffsetX = 0;
-          sim.wheelAngleRad =
-            (sim.wheelAngleRad + deltaX / effectiveWheelRadiusPx) % (Math.PI * 2);
+          sim.wheelAngleRad += deltaX / effectiveWheelRadiusPx;
         }
 
         // Smooth 900ms hydraulic lift pump progress (0 -> 1 or 1 -> 0)
@@ -346,7 +345,7 @@ export function TuningAndDynoScreen({
               : 0;
 
           const angularVel = 8 + sweep * 68;
-          sim.wheelAngleRad = (sim.wheelAngleRad + angularVel * dt) % (Math.PI * 2);
+          sim.wheelAngleRad += angularVel * dt;
           sim.rollerAngleRad = (sim.rollerAngleRad - angularVel * 1.4 * dt) % (Math.PI * 2);
           frameSpinSpeed = angularVel;
 
@@ -385,7 +384,7 @@ export function TuningAndDynoScreen({
             }
           }
         } else if (sim.flameTimerSec > 0) {
-          sim.wheelAngleRad = (sim.wheelAngleRad + 22 * dt) % (Math.PI * 2);
+          sim.wheelAngleRad += 22 * dt;
           sim.rollerAngleRad = (sim.rollerAngleRad - 30 * dt) % (Math.PI * 2);
           frameSpinSpeed = 22;
         }

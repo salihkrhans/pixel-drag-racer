@@ -542,34 +542,8 @@ export function GarageScreen({
             </div>
           </div>
 
-          {/* Center (Interior Only): Compact 2-Option Garaj Teması Pill Switcher */}
-          {viewMode === 'interior' && (
-            <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-slate-700/60 bg-slate-950/75 p-1 shadow-xl backdrop-blur-md">
-              <span className="hidden pl-2 pr-1 font-pixel text-[9px] tracking-wider text-slate-400 xl:inline">
-                GARAJ TEMASI
-              </span>
-              {GARAGE_THEME_OPTIONS.map((opt) => {
-                const isSelected = garageTheme === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onChangeGarageTheme(opt.id)}
-                    className={`rounded-full px-3 py-1 font-pixel text-[10px] tracking-wider transition-all duration-300 ease-out ${
-                      isSelected
-                        ? 'bg-gradient-to-r from-amber-500 to-amber-400 font-bold text-slate-950 shadow-md shadow-amber-500/25'
-                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-                    }`}
-                  >
-                    {opt.labelTr}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
           {/* Right: Quick Action Controls (Exterior Only — kept out of Interior for clean stage) */}
-          {viewMode === 'exterior' ? (
+          {viewMode === 'exterior' && (
             <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-700/60 bg-slate-950/75 px-2 py-1.5 shadow-xl backdrop-blur-md">
               <button
                 type="button"
@@ -593,10 +567,34 @@ export function GarageScreen({
                 DİNAMOMETRE / ŞANZIMAN
               </button>
             </div>
-          ) : (
-            <div className="w-[228px] shrink-0" />
           )}
         </div>
+
+        {/* Always-Visible Top-Center Frosted-Glass Theme Switcher (ATÖLYE | GECE BULUŞMASI) */}
+        {viewMode === 'interior' && (
+          <div className="pointer-events-auto absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full border border-slate-600/70 bg-slate-950/85 p-1 whitespace-nowrap shadow-2xl backdrop-blur-md">
+            <span className="hidden pl-2 pr-1 font-pixel text-[9px] tracking-wider text-slate-400 2xl:inline">
+              GARAJ TEMASI
+            </span>
+            {GARAGE_THEME_OPTIONS.map((opt) => {
+              const isSelected = garageTheme === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeGarageTheme(opt.id)}
+                  className={`rounded-full px-3 py-1 font-pixel text-[10px] tracking-wider transition-all duration-300 ease-out ${
+                    isSelected
+                      ? 'bg-gradient-to-r from-amber-500 to-amber-400 font-bold text-slate-950 shadow-md shadow-amber-500/25'
+                      : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                  }`}
+                >
+                  {opt.labelTr}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* ============================================================= */}
         {/* 2. EXTERIOR OVERLAYS — ZONE HOVER PILLS & LAUNCH CTA          */}

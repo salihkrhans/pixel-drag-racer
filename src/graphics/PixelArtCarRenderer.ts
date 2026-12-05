@@ -958,6 +958,31 @@ export class PixelArtCarRenderer {
     }
 
     ctx.drawImage(this.chassisCanvas, 0, 0);
+
+    // Layer 5: Opaque rotor backing + crisp rotating alloy wheel assembly clipped strictly
+    // inside (rearWheelX/frontWheelX, wheelY, wheelRadius * 0.76) so static PNG spokes never ghost through
+    this.drawDynamicWheelFaceOverlayHd(
+      ctx,
+      axles.rearWheelX,
+      axles.wheelY,
+      axles.wheelRadius,
+      state.visual.wheelStyleId,
+      state.visual.caliperColor,
+      state.wheelAngleRad,
+      false,
+      wheelSpinSpeed
+    );
+    this.drawDynamicWheelFaceOverlayHd(
+      ctx,
+      axles.frontWheelX,
+      axles.wheelY,
+      axles.wheelRadius,
+      state.visual.wheelStyleId,
+      state.visual.caliperColor,
+      state.wheelAngleRad,
+      true,
+      wheelSpinSpeed
+    );
   }
 
   private drawGroundShadowHd(
@@ -1392,11 +1417,208 @@ export class PixelArtCarRenderer {
     ctx.arc(cx, cy, (rimOuterR + rimInnerR) * 0.5, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Inner step-lip shadow ring
-    ctx.strokeStyle = 'rgba(9, 12, 18, 0.72)';
-    ctx.lineWidth = Math.max(1.5, r * 0.025);
+    ctx.restore();
+  }
+
+  /**
+   * Renders an opaque cross-drilled rotor backing + stationary colored brake caliper +
+   * high-contrast rotating 3D alloy spokes, central hub cap, 5 lug nuts, asymmetric
+   * bright rim valve glint, and speed-dependent rotational blur arcs strictly clipped
+   * inside (cx, cy, radius * 0.76) for ALL wheel styles (including stock OEM).
+   */
+  private drawDynamicWheelFaceOverlayHd(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    radius: number,
+    wheelStyle: WheelStyleId,
+    caliperColor: string,
+    angleRad: number,
+    isFront: boolean,
+    spinSpeedRadSec = 0
+  ): void {
+    const preset = WHEEL_PRESET_MAP[wheelStyle] ?? {
+      rimHex: '#e2e8f0',
+      spokeHex: '#94a3b8',
+      accentHex: '#ffffff',
+    };
+    const r = radius;
+    const clipR = r * 0.76;
+    const rimOuterR = r * 0.74;
+    const rimInnerR = r * 0.64;
+    const rotorOuterR = r * 0.59;
+    const rotorHatR = r * 0.24;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    ctx.globalAlpha = 1;
+
+    // Strictly clip inside inner wheel rim circle so paint/fenders/trim are untouched
     ctx.beginPath();
-    ctx.arc(cx, cy, rimInnerR, 0, Math.PI * 2);
+    ctx.arc(cx, cy, clipR, 0, Math.PI * 2);
+    ctx.clip();
+
+    // 1. Solid opaque dark-metallic wheel barrel + cross-drilled rotor backing disc
+    const barrelGrad = ctx.createRadialGradient(
+      cx - clipR * 0.12,
+      cy - clipR * 0.16,
+      rotorHatR * 0.4,
+      cx,
+      cy,
+      clipR
+    );
+    barrelGrad.addColorStop(0, '#2b3342');
+    barrelGrad.addColorStop(0.58, '#1d2431');
+    barrelGrad.addColorStop(1, '#151922');
+    ctx.fillStyle = barrelGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, clipR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cross-drilled ventilated steel rotor surface
+    const rotorGrad = ctx.createRadialGradient(
+      cx - rotorOuterR * 0.18,
+      cy - rotorOuterR * 0.18,
+      rotorHatR,
+      cx,
+      cy,
+      rotorOuterR
+    );
+    rotorGrad.addColorStop(0, '#475569');
+    rotorGrad.addColorStop(0.5, '#94a3b8');
+    rotorGrad.addColorStop(0.82, '#64748b');
+    rotorGrad.addColorStop(1, '#334155');
+    ctx.fillStyle = rotorGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rotorOuterR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating rotor cooling slots & cross-drilled holes
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angleRad);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = Math.max(1.2, r * 0.025);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (rotorHatR + 3), Math.sin(a) * (rotorHatR + 3));
+      ctx.lineTo(
+        Math.cos(a + 0.14) * (rotorOuterR - 2.5),
+        Math.sin(a + 0.14) * (rotorOuterR - 2.5)
+      );
+      ctx.stroke();
+
+      const ha = a + Math.PI / 6;
+      ctx.fillStyle = '#0f172a';
+      for (const frac of [0.58, 0.74, 0.88]) {
+        const rr = rotorOuterR * frac;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ha) * rr, Math.sin(ha) * rr, Math.max(1.1, r * 0.02), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Rotor center hat
+    ctx.fillStyle = '#181e29';
+    ctx.beginPath();
+    ctx.arc(cx, cy, rotorHatR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Stationary colored brake caliper (never rotates with wheel)
+    const calStart = isFront ? Math.PI * 0.8 : -Math.PI * 0.38;
+    const calEnd = isFront ? Math.PI * 1.36 : Math.PI * 0.18;
+    this.drawBremboCaliperHd(
+      ctx,
+      cx,
+      cy,
+      r * 0.36,
+      r * 0.61,
+      calStart,
+      calEnd,
+      caliperColor || '#dc2626'
+    );
+
+    // 3. Rotating high-contrast 3D alloy spokes, central hub, 5 lug nuts & asymmetric valve glint
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angleRad);
+
+    if (wheelStyle === 'te37-6spoke') {
+      this.drawSpokesTE37Hd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
+    } else if (wheelStyle === 'bbs-mesh') {
+      this.drawSpokesBBSMeshHd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
+    } else if (wheelStyle === 'deep-5spoke') {
+      this.drawSpokesDeep5Hd(ctx, r, preset.rimHex, preset.spokeHex, preset.accentHex);
+    } else {
+      // Crisp OEM 6-spoke stock alloy wheel face
+      this.drawSpokesTE37Hd(ctx, r, '#e2e8f0', '#94a3b8', '#ffffff');
+    }
+
+    // Center hub cap + high-contrast 5 lug nuts
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.19, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = preset.accentHex;
+    ctx.lineWidth = Math.max(1.2, r * 0.022);
+    ctx.stroke();
+
+    const hubBoltR = r * 0.125;
+    const lugDotR = Math.max(1.4, r * 0.028);
+    for (let i = 0; i < 5; i++) {
+      const a = (i * Math.PI * 2) / 5;
+      ctx.fillStyle = i === 0 ? '#ffffff' : '#cbd5e1';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * hubBoltR, Math.sin(a) * hubBoltR, lugDotR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Unmistakable asymmetric bright rim glint & chrome valve-stem marker
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(rimInnerR * 0.92, 0, Math.max(2.1, r * 0.042), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = Math.max(2, r * 0.045);
+    ctx.beginPath();
+    ctx.arc(0, 0, (rimInnerR + rimOuterR) * 0.5, -0.22, 0.22);
+    ctx.stroke();
+
+    // Speed-dependent rotational motion-blur arcs at higher wheel speeds
+    const absSpeed = Math.abs(spinSpeedRadSec);
+    if (absSpeed > 2.2) {
+      const blurIntensity = Math.min(0.72, (absSpeed - 2.2) / 26);
+      const blurArc = 0.26 + blurIntensity * 0.65;
+      for (let k = 0; k < 3; k++) {
+        const baseA = (k * Math.PI * 2) / 3;
+        ctx.strokeStyle = `rgba(248, 250, 252, ${(0.18 + blurIntensity * 0.42).toFixed(2)})`;
+        ctx.lineWidth = Math.max(2.2, r * 0.06);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.48, baseA, baseA + blurArc);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(148, 163, 184, ${(0.14 + blurIntensity * 0.3).toFixed(2)})`;
+        ctx.lineWidth = Math.max(1.6, r * 0.04);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.32, baseA + 0.35, baseA + 0.35 + blurArc * 0.75);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // 4. Polished outer alloy rim barrel lip strictly inside clipR
+    const lipGrad = ctx.createLinearGradient(cx, cy - rimOuterR, cx, cy + rimOuterR);
+    lipGrad.addColorStop(0, '#ffffff');
+    lipGrad.addColorStop(0.28, preset.rimHex);
+    lipGrad.addColorStop(0.7, '#64748b');
+    lipGrad.addColorStop(1, '#2d3544');
+    ctx.strokeStyle = lipGrad;
+    ctx.lineWidth = Math.max(2.5, rimOuterR - rimInnerR);
+    ctx.beginPath();
+    ctx.arc(cx, cy, (rimOuterR + rimInnerR) * 0.5, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.restore();
