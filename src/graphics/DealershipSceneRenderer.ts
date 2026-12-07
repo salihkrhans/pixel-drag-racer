@@ -18,30 +18,6 @@ export interface DealershipShowroomFrame {
   elapsedSec: number;
 }
 
-// Module-level optional custom 1280x720 showroom-bg.png loader (zero 404 when absent)
-let showroomBgLoadStarted = false;
-let customShowroomBgImage: HTMLImageElement | null = null;
-
-function preloadCustomShowroomBgOnce(): void {
-  if (showroomBgLoadStarted || typeof window === 'undefined') return;
-  showroomBgLoadStarted = true;
-
-  fetch('./sprites/showroom.json')
-    .then((res) => (res.ok ? res.json() : null))
-    .then((meta: { bgPath?: string | null } | null) => {
-      if (!meta?.bgPath) return;
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => {
-        customShowroomBgImage = img;
-      };
-      img.src = meta.bgPath;
-    })
-    .catch(() => {
-      // Seamlessly use native 1280x720 procedural Gran Turismo 7 showroom fallback
-    });
-}
-
 /**
  * Native 1280x720 High-Definition Gran Turismo 7 / Brand Central Luxury Showroom.
  * Architectural dark-slate & brushed-steel framing, panoramic floor-to-ceiling
@@ -70,7 +46,6 @@ export class DealershipSceneRenderer {
   private paintTransitionStartSec = -10;
 
   constructor() {
-    preloadCustomShowroomBgOnce();
     this.carRenderer = new PixelArtCarRenderer();
 
     this.staticNewBg = document.createElement('canvas');
@@ -99,19 +74,10 @@ export class DealershipSceneRenderer {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    // 1. Custom 1280x720 showroom-bg.png full-bleed backdrop (or procedural GT7 showroom fallback)
-    if (customShowroomBgImage) {
-      ctx.drawImage(customShowroomBgImage, 0, 0, SHOWROOM_WIDTH, SHOWROOM_HEIGHT);
-      if (frame.isUsedLot) {
-        // Subtle warm tungsten showroom tint overlay for Used & Project Market
-        ctx.fillStyle = 'rgba(217, 119, 6, 0.08)';
-        ctx.fillRect(0, 0, SHOWROOM_WIDTH, SHOWROOM_HEIGHT);
-      }
-    } else {
-      ctx.drawImage(frame.isUsedLot ? this.staticUsedBg : this.staticNewBg, 0, 0);
-      // 2. Soft volumetric studio light beams cascading from overhead LED ceiling panels
-      this.drawVolumetricLedBeams(ctx, frame.elapsedSec, Boolean(frame.isUsedLot));
-    }
+    // 1. Procedural GT7 showroom backdrop + volumetric studio LED beams
+    ctx.drawImage(frame.isUsedLot ? this.staticUsedBg : this.staticNewBg, 0, 0);
+    // 2. Soft volumetric studio light beams cascading from overhead LED ceiling panels
+    this.drawVolumetricLedBeams(ctx, frame.elapsedSec, Boolean(frame.isUsedLot));
 
     // Stage focal center shifted slightly left of widescreen center so the hero car & granite
     // turntable remain 100% unobstructed beside the right floating frosted-glass spec panel

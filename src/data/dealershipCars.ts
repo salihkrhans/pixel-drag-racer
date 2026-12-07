@@ -82,13 +82,12 @@ const PARTS_PRICE_MAP: Record<string, number> = PARTS_CATALOG.reduce(
 );
 
 function createStockDealershipCar(
-  spec: Omit<Car, 'installedParts' | 'equippedPartIds' | 'ownedPartIds'>,
+  spec: Omit<Car, 'equippedPartIds' | 'ownedPartIds'>,
   baseValue: number
 ): Car {
   return {
     ...spec,
     baseValue,
-    installedParts: STARTER_CAR.installedParts,
     equippedPartIds: { ...STOCK_EQUIPPED_PART_IDS },
     ownedPartIds: Object.values(STOCK_EQUIPPED_PART_IDS),
   };

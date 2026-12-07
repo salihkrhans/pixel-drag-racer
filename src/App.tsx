@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from './audio/SoundEngine';
 import { DealershipScreen } from './components/DealershipScreen';
 import { GarageScreen } from './components/GarageScreen';
@@ -73,10 +73,31 @@ export default function App() {
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
 
-  // Persist PlayerState automatically to localStorage whenever it changes
+  const latestPlayerRef = useRef<PlayerState>(player);
+  latestPlayerRef.current = player;
+
+  // Debounce PlayerState persistence to avoid synchronous JSON serialization on rapid updates
   useEffect(() => {
-    savePlayerState(player);
+    const timer = window.setTimeout(() => {
+      savePlayerState(player);
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [player]);
+
+  // Flush pending save immediately when the user leaves or reloads the page
+  useEffect(() => {
+    const flushSave = () => {
+      savePlayerState(latestPlayerRef.current);
+    };
+    window.addEventListener('pagehide', flushSave);
+    window.addEventListener('beforeunload', flushSave);
+    return () => {
+      window.removeEventListener('pagehide', flushSave);
+      window.removeEventListener('beforeunload', flushSave);
+    };
+  }, []);
 
   // Keep Web Audio master mute synchronized with PlayerState.soundEnabled
   useEffect(() => {

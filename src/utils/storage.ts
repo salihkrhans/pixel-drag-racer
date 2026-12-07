@@ -33,9 +33,11 @@ function sanitizeLiveryPixels(
   return count > 0 ? cleaned : undefined;
 }
 
-function sanitizeCar(raw: Partial<Car>): Car {
+function sanitizeCar(raw: Partial<Car> & { installedParts?: unknown }): Car {
   const fallback = STARTER_CAR;
-  const rawRatios = raw.gearbox?.gearRatios;
+  const { installedParts: _legacyInstalledParts, ...restRaw } = raw;
+  void _legacyInstalledParts;
+  const rawRatios = restRaw.gearbox?.gearRatios;
   const validRatios: [number, number, number, number, number, number] =
     Array.isArray(rawRatios) && rawRatios.length === 6
       ? [
@@ -48,47 +50,43 @@ function sanitizeCar(raw: Partial<Car>): Car {
         ]
       : [...fallback.gearbox.gearRatios];
 
-  const rawBodyStyle = raw.bodyStyle as string | undefined;
+  const rawBodyStyle = restRaw.bodyStyle as string | undefined;
   const normalizedBodyStyle =
     rawBodyStyle === 'tegra-typer'
       ? 'civic-fd2'
-      : (raw.bodyStyle ?? fallback.bodyStyle);
+      : (restRaw.bodyStyle ?? fallback.bodyStyle);
 
   return {
     ...fallback,
-    ...raw,
+    ...restRaw,
     bodyStyle: normalizedBodyStyle,
     engine: {
       ...fallback.engine,
-      ...(raw.engine ?? {}),
+      ...(restRaw.engine ?? {}),
       torqueCurve:
-        Array.isArray(raw.engine?.torqueCurve) && raw.engine.torqueCurve.length > 0
-          ? raw.engine.torqueCurve
+        Array.isArray(restRaw.engine?.torqueCurve) && restRaw.engine.torqueCurve.length > 0
+          ? restRaw.engine.torqueCurve
           : fallback.engine.torqueCurve,
     },
     gearbox: {
       ...fallback.gearbox,
-      ...(raw.gearbox ?? {}),
+      ...(restRaw.gearbox ?? {}),
       gearRatios: validRatios,
-    },
-    installedParts: {
-      ...fallback.installedParts,
-      ...(raw.installedParts ?? {}),
     },
     equippedPartIds: {
       ...STOCK_EQUIPPED_PART_IDS,
-      ...(raw.equippedPartIds ?? {}),
+      ...(restRaw.equippedPartIds ?? {}),
     },
-    ownedPartIds: Array.isArray(raw.ownedPartIds)
+    ownedPartIds: Array.isArray(restRaw.ownedPartIds)
       ? Array.from(
-          new Set([...Object.values(STOCK_EQUIPPED_PART_IDS), ...raw.ownedPartIds])
+          new Set([...Object.values(STOCK_EQUIPPED_PART_IDS), ...restRaw.ownedPartIds])
         )
       : [...Object.values(STOCK_EQUIPPED_PART_IDS)],
     visual: {
       ...fallback.visual,
-      ...(raw.visual ?? {}),
+      ...(restRaw.visual ?? {}),
     },
-    liveryPixels: sanitizeLiveryPixels(raw.liveryPixels),
+    liveryPixels: sanitizeLiveryPixels(restRaw.liveryPixels),
   };
 }
 

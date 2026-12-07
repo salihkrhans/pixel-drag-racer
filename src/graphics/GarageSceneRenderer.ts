@@ -297,9 +297,9 @@ const SCENE_SCALE = EXTERIOR_WIDTH / BASE_SCENE_W; // exact 5/3 (1.6667x)
 type BackdropKey = 'exterior' | GarageThemeId;
 
 const BACKDROP_PATHS: Record<BackdropKey, string> = {
-  exterior: './sprites/garage-exterior-bg.png',
-  workshop: './sprites/garage-interior-bg.png',
-  'night-meet': './sprites/garage-night-meet-bg.png',
+  exterior: './sprites/garage-exterior-bg.webp',
+  workshop: './sprites/garage-interior-bg.webp',
+  'night-meet': './sprites/garage-night-meet-bg.webp',
 };
 
 // Module-level preload cache for opaque 1280x720 32-bit pixel-art garage backdrops

@@ -104,7 +104,7 @@ function preloadLabBackdropOnce(): void {
       labBackdropImg = img;
     }
   };
-  img.src = './sprites/garage-lab-bg.png';
+  img.src = './sprites/garage-lab-bg.webp';
 }
 
 function pointInRect(px: number, py: number, r: RectBox): boolean {

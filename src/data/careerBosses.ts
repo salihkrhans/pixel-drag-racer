@@ -1,9 +1,8 @@
 import { STOCK_EQUIPPED_PART_IDS } from './partsCatalog';
-import { STARTER_CAR } from './starterData';
 import type { Car, CareerBoss, EquippedPartIds } from '../types/game';
 
 function buildBossCar(
-  base: Omit<Car, 'installedParts' | 'ownedPartIds'>,
+  base: Omit<Car, 'ownedPartIds'>,
   equipped: EquippedPartIds
 ): Car {
   const owned = Array.from(
@@ -11,7 +10,6 @@ function buildBossCar(
   );
   return {
     ...base,
-    installedParts: STARTER_CAR.installedParts,
     equippedPartIds: { ...equipped },
     ownedPartIds: owned,
   };

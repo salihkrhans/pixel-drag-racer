@@ -1162,50 +1162,6 @@ async function processSingleSprite(fileName) {
   };
 }
 
-async function processShowroomBackdropIfPresent() {
-  const candidates = [];
-  for (const dir of [RAW_DIR, path.resolve('public/sprites')]) {
-    try {
-      const entries = await fs.readdir(dir);
-      for (const name of entries) {
-        const ext = path.extname(name).toLowerCase();
-        if (!SUPPORTED_EXTS.has(ext)) continue;
-        if (/^showroom[-_\s]*bg/i.test(path.basename(name, ext))) {
-          candidates.push({ filePath: path.join(dir, name), ext });
-        }
-      }
-    } catch {
-      // ignore missing directory
-    }
-  }
-
-  const showroomMetaPath = path.resolve('public/sprites/showroom.json');
-  if (candidates.length === 0) {
-    await fs.writeFile(
-      showroomMetaPath,
-      JSON.stringify({ bgPath: null }, null, 2),
-      'utf-8'
-    );
-    return;
-  }
-
-  candidates.sort((a, b) => (EXT_PRIORITY[b.ext] ?? 0) - (EXT_PRIORITY[a.ext] ?? 0));
-  const best = candidates[0];
-  const outPath = path.resolve('public/sprites/showroom-bg.png');
-  if (path.resolve(best.filePath) !== outPath) {
-    await sharp(best.filePath)
-      .resize(1280, 720, { fit: 'cover', position: 'centre', kernel: sharp.kernel.lanczos3 })
-      .png({ compressionLevel: 9 })
-      .toFile(outPath);
-    console.log(`[SHOWROOM OK] showroom-bg.png (1280x720) <- ${path.basename(best.filePath)}`);
-  }
-  await fs.writeFile(
-    showroomMetaPath,
-    JSON.stringify({ bgPath: './sprites/showroom-bg.png' }, null, 2),
-    'utf-8'
-  );
-}
-
 const GARAGE_BACKDROP_IDS = [
   'garage-exterior-bg',
   'garage-interior-bg',
@@ -1215,7 +1171,7 @@ const GARAGE_BACKDROP_IDS = [
 
 /**
  * Converts the 4 raw garage backdrops from assets/raw-backgrounds/ directly into
- * full-bleed opaque 1280x720 sRGB PNGs in public/sprites/ without any alpha
+ * full-bleed opaque 1280x720 sRGB WebPs in public/sprites/ without any alpha
  * stripping, flood-fill, thresholding, or color remapping.
  */
 async function processGarageBackdrops() {
@@ -1243,7 +1199,7 @@ async function processGarageBackdrops() {
     if (matches.length === 0) continue;
     matches.sort((a, b) => (EXT_PRIORITY[b.ext] ?? 0) - (EXT_PRIORITY[a.ext] ?? 0));
     const best = matches[0];
-    const outPath = path.join(OUT_SPRITES_DIR, `${bgId}.png`);
+    const outPath = path.join(OUT_SPRITES_DIR, `${bgId}.webp`);
 
     await sharp(best.filePath)
       .toColorspace('srgb')
@@ -1253,16 +1209,15 @@ async function processGarageBackdrops() {
         position: 'centre',
         kernel: sharp.kernel.lanczos3,
       })
-      .png({ compressionLevel: 9 })
+      .webp({ quality: 86, effort: 5 })
       .toFile(outPath);
 
-    console.log(`[GARAGE BG OK] ${bgId}.png (1280x720 opaque sRGB) <- ${best.name}`);
+    console.log(`[GARAGE BG OK] ${bgId}.webp (1280x720 opaque sRGB) <- ${best.name}`);
   }
 }
 
 async function main() {
   await fs.mkdir(OUT_DIR, { recursive: true });
-  await processShowroomBackdropIfPresent();
   await processGarageBackdrops();
 
   let files = [];

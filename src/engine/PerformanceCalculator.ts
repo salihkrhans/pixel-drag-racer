@@ -461,7 +461,6 @@ export function createTierMatchedRivalCar(
       shiftTimeMs: cls === 'S' || cls === 'R2' ? 135 : 160,
       drivetrainEfficiency: 0.87,
     },
-    installedParts: playerCar.installedParts,
     equippedPartIds: preset.parts,
     ownedPartIds: Object.values(preset.parts),
     visual: {

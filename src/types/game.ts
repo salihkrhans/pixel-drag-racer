@@ -160,23 +160,6 @@ export interface GearboxSpec {
   drivetrainEfficiency: number;
 }
 
-export interface PartUpgrade {
-  id: string;
-  name: string;
-  tier: 'Stock' | 'Street' | 'Sport' | 'Pro' | 'Drag';
-  weightDeltaKg: number;
-  powerBonusHp: number;
-}
-
-export interface InstalledParts {
-  intake: PartUpgrade;
-  exhaust: PartUpgrade;
-  ecu: PartUpgrade;
-  suspension: PartUpgrade;
-  tires: PartUpgrade;
-  brakes: PartUpgrade;
-}
-
 export interface ShopPart {
   id: string;
   category: PartCategory;
@@ -271,7 +254,6 @@ export interface Car {
   performanceRating: number;
   engine: EngineSpec;
   gearbox: GearboxSpec;
-  installedParts: InstalledParts;
   equippedPartIds: EquippedPartIds;
   ownedPartIds: string[];
   visual: CarVisualConfig;
