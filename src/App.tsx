@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from './audio/SoundEngine';
+import { ControlsHelpModal } from './components/ControlsHelpModal';
 import { DealershipScreen } from './components/DealershipScreen';
 import { GarageScreen } from './components/GarageScreen';
 import { HighwayScreen } from './components/HighwayScreen';
@@ -44,9 +45,9 @@ import type {
 const NAV_TABS: Array<{ id: ScreenType; label: string }> = [
   { id: 'garage', label: 'GARAJ' },
   { id: 'dealership', label: 'GALERİ' },
-  { id: 'race', label: 'YARIŞ (1/4 MİL)' },
+  { id: 'race', label: 'YARIŞ' },
   { id: 'highway', label: 'OTOBAN' },
-  { id: 'tuning', label: 'AYARLAR / DYNO' },
+  { id: 'tuning', label: 'DYNO' },
 ];
 
 const TOTAL_GARAGE_SLOTS =
@@ -72,6 +73,8 @@ export default function App() {
   const [activeScreen, setActiveScreen] = useState<ScreenType>('garage');
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const latestPlayerRef = useRef<PlayerState>(player);
   latestPlayerRef.current = player;
@@ -464,51 +467,36 @@ export default function App() {
   }, []);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0a0c10] text-slate-100">
-      {/* Sleek Motorsport Telemetry Top HUD Bar (Turkish UI) */}
-      <header className="sticky top-0 z-20 border-b border-[#2a3242] bg-[#0e1118]/95 shadow-[0_6px_24px_rgba(0,0,0,0.65)] backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-3 py-2">
-          {/* Left: Brand + Active Car Identity + Dynamic Performance Class Badge */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2.5 border-r border-[#242c3b] pr-3">
-              <div className="flex h-8 w-8 items-center justify-center rounded-[3px] border border-amber-500/70 bg-amber-500/10 font-pixel-display text-[10px] text-amber-400">
-                PD
-              </div>
-              <div className="leading-none">
-                <div className="font-pixel-display text-xs tracking-wider text-slate-100">
-                  PİKSEL DRAG
-                </div>
-                <div className="mt-1 text-[9px] font-semibold tracking-[0.16em] text-amber-500">
-                  TELEMETRİ SİMÜLASYONU
-                </div>
-              </div>
+    <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#0a0c10] text-slate-100">
+      {/* Compact Single-Row Top Telemetry & Navigation Bar */}
+      <header className="safe-pt relative z-30 shrink-0 border-b border-[#2a3242] bg-[#0e1118]/95 shadow-[0_4px_18px_rgba(0,0,0,0.6)] backdrop-blur-md">
+        <div className="mx-auto flex h-11 w-full max-w-[1440px] items-center justify-between gap-1.5 px-2 sm:gap-2.5 sm:px-3">
+          {/* Left: Compact Brand + Class Badge + Car Name */}
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-[3px] border border-amber-500/70 bg-amber-500/10 font-pixel-display text-[9px] text-amber-400">
+              PD
             </div>
-
-            {/* Active Car Name & Dynamic Class Badge */}
-            <div className="flex items-center gap-2.5">
-              <div
-                className={`flex items-center overflow-hidden rounded-[3px] border bg-[#0a0c10] ${badgeTheme.borderClass}`}
+            <div
+              className={`flex items-center overflow-hidden rounded-[3px] border bg-[#0a0c10] ${badgeTheme.borderClass}`}
+            >
+              <span
+                className={`px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-950 ${badgeTheme.bgClass}`}
               >
-                <span
-                  className={`px-2 py-1 font-mono text-xs font-bold text-slate-950 ${badgeTheme.bgClass}`}
-                >
-                  {activePerf.performanceClass}
-                </span>
-                <span className={`px-2 py-1 font-mono text-xs font-bold ${badgeTheme.textClass}`}>
-                  {activePerf.performanceRating}
-                </span>
-              </div>
-
-              <div className="font-pixel text-xs text-slate-100 sm:text-sm">
-                {activeCar.name}
-              </div>
+                {activePerf.performanceClass}
+              </span>
+              <span className={`px-1.5 py-0.5 font-mono text-[11px] font-bold ${badgeTheme.textClass}`}>
+                {activePerf.performanceRating}
+              </span>
+            </div>
+            <div className="hidden max-w-[160px] truncate font-pixel text-xs text-slate-100 xl:block">
+              {activeCar.name}
             </div>
           </div>
 
-          {/* Center: Navigation Tabs (GARAJ, GALERİ, YARIŞ, OTOBAN, AYARLAR / DYNO) */}
+          {/* Center: Single-Row Scrollable Navigation Tabs */}
           <nav
             aria-label="Ana Menü"
-            className="order-3 flex w-full flex-wrap items-center gap-1 xl:order-2 xl:w-auto"
+            className="no-scrollbar flex min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto sm:justify-center"
           >
             {NAV_TABS.map((tab) => {
               const isActive = activeScreen === tab.id;
@@ -516,8 +504,11 @@ export default function App() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveScreen(tab.id)}
-                  className={`pixel-btn flex-1 px-3 py-1.5 font-pixel text-[11px] tracking-wider xl:flex-none ${
+                  onClick={() => {
+                    setActiveScreen(tab.id);
+                    setMenuOpen(false);
+                  }}
+                  className={`pixel-btn shrink-0 px-2 py-1 font-pixel text-[10px] tracking-wider sm:px-3 sm:text-[11px] ${
                     isActive
                       ? 'border-amber-500/90 bg-amber-500/15 text-amber-400'
                       : 'bg-[#141821] text-slate-300 hover:bg-[#1b212e] hover:text-white'
@@ -529,50 +520,102 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right: Records, Audio Toggle, Cash & Reset Save */}
-          <div className="order-2 flex flex-wrap items-center gap-1.5 xl:order-3">
-            <button
-              type="button"
-              onClick={() => setRecordsOpen(true)}
-              className="pixel-btn bg-[#141821] px-2.5 py-1.5 font-pixel text-[11px] text-slate-200 hover:border-amber-500/70 hover:text-amber-300"
-            >
-              REKORLAR
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleSound}
-              className={`pixel-btn px-2.5 py-1.5 font-pixel text-[11px] ${
-                player.soundEnabled
-                  ? 'border-sky-500/60 bg-sky-950/40 text-sky-300'
-                  : 'border-[#2a3242] bg-[#11141b] text-slate-500 hover:text-slate-300'
-              }`}
-            >
-              SES: {player.soundEnabled ? 'AÇIK' : 'KAPALI'}
-            </button>
-
-            <div className="pixel-inset flex items-center gap-2 border-emerald-500/30 px-3 py-1.5">
-              <span className="text-[9px] font-semibold tracking-wider text-slate-400">
+          {/* Right: Cash Pill, Controls Modal Button & Compact Menu */}
+          <div className="relative flex shrink-0 items-center gap-1.5">
+            <div className="pixel-inset flex items-center gap-1.5 border-emerald-500/30 px-2 py-1">
+              <span className="hidden text-[9px] font-semibold tracking-wider text-slate-400 md:inline">
                 BAKİYE
               </span>
-              <span className="font-mono text-xs font-bold text-emerald-400">
+              <span className="font-mono text-[11px] font-bold text-emerald-400 sm:text-xs">
                 {formatCash(player.cash)}
               </span>
             </div>
 
             <button
               type="button"
-              onClick={() => setResetConfirmOpen(true)}
-              className="pixel-btn bg-[#141821] px-2.5 py-1.5 font-pixel text-[11px] text-slate-400 hover:border-rose-500/70 hover:text-rose-300"
+              onClick={() => {
+                setControlsOpen(true);
+                setMenuOpen(false);
+              }}
+              title="Kontroller & Rehber"
+              className="pixel-btn border-amber-500/40 bg-[#141821] px-2 py-1 font-pixel text-[10px] text-amber-300 hover:border-amber-400 sm:px-2.5"
             >
-              Kayıt Sıfırla
+              <span className="sm:hidden">?</span>
+              <span className="hidden sm:inline">KONTROLLER</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              aria-expanded={menuOpen}
+              className={`pixel-btn px-2 py-1 font-pixel text-[10px] sm:px-2.5 ${
+                menuOpen
+                  ? 'border-amber-400 bg-amber-500/15 text-amber-300'
+                  : 'bg-[#141821] text-slate-200 hover:border-slate-500'
+              }`}
+            >
+              MENÜ
+            </button>
+
+            {menuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setMenuOpen(false)}
+                />
+                <div className="pixel-panel absolute top-full right-0 z-50 mt-1.5 w-48 space-y-1 p-1.5 shadow-2xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setControlsOpen(true);
+                      setMenuOpen(false);
+                    }}
+                    className="pixel-btn flex w-full items-center justify-between bg-[#141821] px-2.5 py-2 text-left font-pixel text-[11px] text-amber-300 hover:border-amber-400"
+                  >
+                    <span>KONTROLLER</span>
+                    <span className="font-mono text-[10px] text-slate-400">?</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecordsOpen(true);
+                      setMenuOpen(false);
+                    }}
+                    className="pixel-btn flex w-full items-center justify-between bg-[#141821] px-2.5 py-2 text-left font-pixel text-[11px] text-slate-200 hover:border-amber-400"
+                  >
+                    <span>REKORLAR</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleSound}
+                    className={`pixel-btn flex w-full items-center justify-between px-2.5 py-2 text-left font-pixel text-[11px] ${
+                      player.soundEnabled
+                        ? 'border-sky-500/60 bg-sky-950/40 text-sky-300'
+                        : 'bg-[#141821] text-slate-400'
+                    }`}
+                  >
+                    <span>SES</span>
+                    <span>{player.soundEnabled ? 'AÇIK' : 'KAPALI'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetConfirmOpen(true);
+                      setMenuOpen(false);
+                    }}
+                    className="pixel-btn flex w-full items-center justify-between bg-[#141821] px-2.5 py-2 text-left font-pixel text-[11px] text-rose-300 hover:border-rose-500/70"
+                  >
+                    <span>KAYIT SIFIRLA</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </header>
 
       {/* Main Content Area */}
-      <main className="flex min-h-0 flex-1 flex-col">
+      <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {activeScreen === 'garage' && (
           <GarageScreen
             car={activeCar}
@@ -630,6 +673,11 @@ export default function App() {
           />
         )}
       </main>
+
+      {/* Controls & Help Modal */}
+      {controlsOpen && (
+        <ControlsHelpModal onClose={() => setControlsOpen(false)} />
+      )}
 
       {/* Career Records Modal */}
       {recordsOpen && (

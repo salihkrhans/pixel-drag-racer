@@ -449,9 +449,9 @@ export function GarageScreen({
       };
 
   return (
-    <div className="relative flex h-[calc(100vh-66px)] w-full items-center justify-center overflow-hidden bg-[#0a0e17] p-2">
+    <div className="relative flex h-full min-h-0 w-full flex-1 items-center justify-center overflow-hidden bg-[#0a0e17] p-0.5 sm:p-1.5">
       {/* Zero-Scroll Full-Viewport Crisp 16:9 1280x720 Stage */}
-      <div className="relative flex aspect-video max-h-full w-full max-w-[1400px] items-center justify-center overflow-hidden rounded-2xl border border-slate-800 bg-[#0a0e17] shadow-[0_20px_60px_rgba(0,0,0,0.75)]">
+      <div className="relative flex aspect-video max-h-full max-w-full w-full max-w-[1400px] items-center justify-center overflow-hidden rounded-xl border border-slate-800 bg-[#0a0e17] shadow-[0_20px_60px_rgba(0,0,0,0.75)] sm:rounded-2xl">
         <canvas
           ref={canvasRef}
           width={canvasWidth}
@@ -665,7 +665,7 @@ export function GarageScreen({
 
             {/* Right Floating Ultra-Compact High-DPI Telemetry Card */}
             <aside
-              className={`pointer-events-auto absolute top-3 right-3 z-20 flex w-56 max-w-[228px] flex-col gap-1.5 rounded-xl border bg-slate-950/82 p-2.5 font-sans antialiased shadow-2xl backdrop-blur-md ${
+              className={`pointer-events-auto absolute top-3 right-3 z-20 flex max-h-[82%] w-48 max-w-[228px] flex-col gap-1.5 overflow-y-auto rounded-xl border bg-slate-950/82 p-2 font-sans antialiased shadow-2xl backdrop-blur-md sm:w-56 sm:p-2.5 ${
                 isInspectingNpc ? 'border-cyan-400/70' : 'border-slate-700/60'
               }`}
             >

@@ -475,8 +475,8 @@ export function TuningAndDynoScreen({
   );
 
   return (
-    <div className="flex h-[calc(100vh-66px)] w-full items-center justify-center overflow-hidden bg-[#06090f] p-2">
-      <div className="relative aspect-video max-h-full w-full max-w-[1400px] overflow-hidden rounded-xl border border-slate-800 bg-slate-950 shadow-2xl">
+    <div className="flex h-full min-h-0 w-full flex-1 items-center justify-center overflow-hidden bg-[#06090f] p-0.5 sm:p-1.5">
+      <div className="relative aspect-video max-h-full max-w-full w-full max-w-[1400px] overflow-hidden rounded-xl border border-slate-800 bg-slate-950 shadow-2xl">
         {/* Full-bleed 1280x720 Interactive Engineering Lab Canvas */}
         <canvas
           ref={canvasRef}

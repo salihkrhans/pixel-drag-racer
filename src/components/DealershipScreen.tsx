@@ -404,15 +404,15 @@ export function DealershipScreen({
     : null;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1460px] flex-col p-2.5 sm:p-3">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-[1460px] flex-1 flex-col overflow-hidden p-1 sm:p-2">
       {/* ================================================================= */}
       {/* GRAN TURISMO BRAND CENTRAL FULL-STAGE SHOWROOM CONTAINER          */}
       {/* ================================================================= */}
-      <div className="relative flex w-full flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#0a0e17] shadow-[0_20px_60px_rgba(0,0,0,0.75)]">
+      <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0a0e17] shadow-[0_20px_60px_rgba(0,0,0,0.75)] sm:rounded-2xl">
         {/* --------------------------------------------------------------- */}
         {/* 1. TOP FROSTED-GLASS HEADER & MANUFACTURER EMBLEM STRIP         */}
         {/* --------------------------------------------------------------- */}
-        <header className="relative z-20 flex flex-col gap-2.5 border-b border-slate-700/60 bg-slate-950/75 px-4 py-3 backdrop-blur-md">
+        <header className="relative z-20 flex shrink-0 flex-col gap-1.5 border-b border-slate-700/60 bg-slate-950/75 px-3 py-2 backdrop-blur-md">
           {/* Centered Pill Tabs Row + Contextual Stock Controls */}
           <div className="relative flex flex-wrap items-center justify-center gap-2">
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -539,9 +539,9 @@ export function DealershipScreen({
         {/* --------------------------------------------------------------- */}
         {/* 2. FULL-SCREEN SHOWROOM STAGE + RIGHT FLOATING SPEC PANEL       */}
         {/* --------------------------------------------------------------- */}
-        <div className="relative flex w-full flex-col lg:min-h-[530px] lg:flex-row">
+        <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
           {/* Unobstructed Full-Bleed 1280x720 HD Gran Turismo Showroom Canvas */}
-          <div className="relative w-full overflow-hidden bg-[#060911] lg:h-[545px]">
+          <div className="relative h-52 w-full shrink-0 overflow-hidden bg-[#060911] sm:h-64 lg:h-full lg:flex-1">
             {showcaseCar ? (
               <ShowroomViewportCanvas
                 car={showcaseCar}
@@ -577,7 +577,7 @@ export function DealershipScreen({
 
           {/* Right Floating Frosted-Glass Spec, Paint & Purchase Panel */}
           {showcaseCar && showcasePerf && (
-            <aside className="z-20 flex w-full flex-col gap-3 border-t border-slate-700/70 bg-slate-950/85 p-4 backdrop-blur-md lg:absolute lg:top-4 lg:right-5 lg:w-[332px] lg:rounded-2xl lg:border lg:bg-slate-950/80 lg:shadow-2xl">
+            <aside className="z-20 flex w-full flex-col gap-2.5 border-t border-slate-700/70 bg-slate-950/85 p-3 backdrop-blur-md lg:absolute lg:top-3 lg:right-4 lg:max-h-[calc(100%-1.5rem)] lg:w-[324px] lg:overflow-y-auto lg:rounded-2xl lg:border lg:bg-slate-950/80 lg:p-3.5 lg:shadow-2xl">
               {/* Vehicle Header: Brand, Title, Engine Spec & Bold Amber Price */}
               <div
                 key={showcaseCar.id}
@@ -890,7 +890,7 @@ export function DealershipScreen({
         {/* --------------------------------------------------------------- */}
         {/* 3. BOTTOM FROSTED-GLASS HORIZONTAL CAR CAROUSEL (ALL 3 TABS)    */}
         {/* --------------------------------------------------------------- */}
-        <footer className="relative z-20 border-t border-slate-700/60 bg-slate-950/85 px-14 py-3 backdrop-blur-md">
+        <footer className="relative z-20 shrink-0 border-t border-slate-700/60 bg-slate-950/85 px-12 py-1.5 backdrop-blur-md sm:px-14 sm:py-2">
           {/* Circular Left Navigation Button */}
           <button
             type="button"

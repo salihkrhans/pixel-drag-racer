@@ -20,6 +20,7 @@ import {
   type TrafficCarEntity,
   type TrafficVehicleKind,
 } from '../graphics/HighwayRenderer';
+import { useIsTouchDevice } from '../hooks/useIsTouchDevice';
 import type {
   Car,
   ComputedCarPerformance,
@@ -90,14 +91,9 @@ function getRollRacePrize(perfClass: PerformanceClass): number {
   }
 }
 
-function getLaneZoneLabelTr(lateralY: number): string {
-  if (lateralY < 0.52) return 'SOL / ÜST ŞERİT';
-  if (lateralY > 1.48) return 'SAĞ / ALT ŞERİT';
-  return 'ORTA ŞERİT';
-}
-
 export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isTouchDevice = useIsTouchDevice();
   const playerPerf = useMemo(() => computeCarPerformance(car), [car]);
   const rollPrize = useMemo(
     () => getRollRacePrize(playerPerf.performanceClass),
@@ -908,276 +904,249 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
     hud.nosMaxSec > 0 ? Math.min(100, (hud.nosRemainingSec / hud.nosMaxSec) * 100) : 0;
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-[1440px] flex-col gap-2.5 p-2.5 sm:p-3">
-      {/* TOP HIGHWAY TELEMETRY & ROLLING CALLOUT BAR */}
-      <section className="pixel-panel grid grid-cols-1 gap-2.5 p-2.5 lg:grid-cols-12 lg:items-center">
-        {/* Near-Miss Combo & Session Earnings */}
-        <div className="flex items-center justify-between gap-2.5 lg:col-span-4">
-          <div className="pixel-inset flex-1 px-3 py-1.5">
-            <div className="text-[10px] text-slate-400">YAKIN GEÇİŞ KOMBOSU</div>
-            <div className="flex items-baseline gap-2">
-              <span className="font-mono text-base font-bold text-emerald-400">
-                {hud.comboCount > 0 ? `x${hud.comboCount}` : '—'}
-              </span>
-              <span className="text-[10px] text-slate-400">
-                {hud.comboCount > 0
-                  ? `${hud.comboTimerSec.toFixed(1)} sn`
-                  : '100+ km/s ile makas at!'}
-              </span>
-            </div>
-          </div>
+    <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#040710]">
+      {/* FULL-VIEWPORT MIDNIGHT EXPRESSWAY CANVAS */}
+      <section className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#040710]">
+        <canvas
+          ref={canvasRef}
+          width={HighwayRenderer.LOGICAL_WIDTH}
+          height={HighwayRenderer.LOGICAL_HEIGHT}
+          className="pixel-canvas h-full w-full object-contain"
+        />
 
-          <div className="pixel-inset px-3 py-1.5 text-right">
-            <div className="text-[10px] text-slate-400">OTOBAN KAZANCI</div>
-            <div className="font-mono text-sm font-bold text-amber-400">
+        {/* TOP-LEFT FLOATING COMBO & EARNINGS PILL */}
+        <div className="safe-pl pointer-events-none absolute top-2 left-2 z-20 flex items-center gap-2">
+          <div className="flex items-center gap-2.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1 shadow-lg backdrop-blur-md">
+            <div>
+              <span className="font-mono text-sm font-bold text-emerald-400">
+                {hud.comboCount > 0 ? `x${hud.comboCount}` : 'x0'}
+              </span>
+              {hud.comboCount > 0 && (
+                <span className="ml-1 font-mono text-[10px] text-slate-400">
+                  {hud.comboTimerSec.toFixed(1)}s
+                </span>
+              )}
+            </div>
+            <div className="h-3.5 w-px bg-slate-700" />
+            <div className="font-mono text-xs font-bold text-amber-400">
               +{hud.sessionCashEarned.toLocaleString('tr-TR')} $
             </div>
           </div>
         </div>
 
-        {/* Center Rolling-Start Callout / Roll Race Progress */}
-        <div className="lg:col-span-5">
-          {hud.rollState === 'alongside' ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-500/80 bg-amber-950/50 px-3 py-2">
-              <div>
-                <div className="font-pixel text-xs text-amber-300">
-                  SOKAK RAKİBİ YANINDA! ({hud.rollRivalName})
-                </div>
-                <div className="text-[11px] text-amber-100/90">
-                  400m Rolling Yarış Ödülü:{' '}
-                  <strong>{hud.rollPrizeCash.toLocaleString('tr-TR')} $</strong>
+        {/* TOP-CENTER ROLL RACE CALLOUT / PROGRESS / RESULT TOAST */}
+        <div className="pointer-events-none absolute top-2 left-1/2 z-20 -translate-x-1/2">
+          {hud.rollState === 'alongside' && (
+            <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-amber-400/90 bg-amber-950/85 px-3 py-1.5 shadow-xl backdrop-blur-md">
+              <div className="leading-tight">
+                <div className="font-pixel text-[10px] text-amber-300">
+                  {hud.rollRivalName} • {hud.rollPrizeCash.toLocaleString('tr-TR')} $
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleFlashHeadlightsRollRace}
-                className="pixel-btn border-amber-300 bg-amber-500 px-3 py-1.5 font-pixel text-xs font-bold text-slate-950 hover:bg-amber-400"
+                className="pixel-btn border-amber-300 bg-amber-500 px-2.5 py-1 font-pixel text-[10px] font-bold text-slate-950 hover:bg-amber-400"
               >
-                SELEKTÖR YAP (ROLL YARIŞ) [F]
+                SELEKTÖR (ROLL)
               </button>
             </div>
-          ) : hud.rollState === 'racing' ? (
-            <div className="space-y-1 border border-emerald-500/80 bg-emerald-950/45 px-3 py-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-pixel text-emerald-300">
-                  400m ROLL YARIŞ AKTİF!
-                </span>
+          )}
+
+          {hud.rollState === 'racing' && (
+            <div className="w-56 rounded-lg border border-emerald-400/80 bg-slate-950/85 px-3 py-1.5 shadow-xl backdrop-blur-md">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="font-pixel text-emerald-300">400m ROLL</span>
                 <span className="font-mono font-bold text-white">
-                  {Math.round(hud.rollProgressM)} m / 400 m
+                  {Math.round(hud.rollProgressM)}m / 400m
                 </span>
               </div>
-              <div className="h-2.5 w-full border border-emerald-700 bg-slate-950">
+              <div className="mt-1 h-2 w-full overflow-hidden rounded-sm bg-slate-900">
                 <div
                   className="h-full bg-emerald-400"
                   style={{ width: `${(hud.rollProgressM / ROLL_SPRINT_DISTANCE_M) * 100}%` }}
                 />
               </div>
             </div>
-          ) : hud.rollResultBanner ? (
+          )}
+
+          {hud.rollState !== 'alongside' &&
+            hud.rollState !== 'racing' &&
+            hud.rollResultBanner && (
             <div
-              className={`border px-3 py-2 text-center font-pixel text-xs ${
+              className={`rounded-lg border px-3 py-1.5 font-pixel text-[11px] shadow-xl backdrop-blur-md ${
                 hud.rollResultBanner.won
-                  ? 'border-emerald-500/80 bg-emerald-950/60 text-emerald-300'
-                  : 'border-rose-500/80 bg-rose-950/60 text-rose-200'
+                  ? 'border-emerald-400/80 bg-emerald-950/85 text-emerald-300'
+                  : 'border-rose-400/80 bg-rose-950/85 text-rose-200'
               }`}
             >
               {hud.rollResultBanner.text}
             </div>
-          ) : (
-            <div className="pixel-inset px-3 py-2 text-xs text-slate-300">
-              <span className="font-pixel text-sky-300">GECE OTOBANI (O-4):</span>{' '}
-              W/S veya ↑/↓ ile akıcı yön ver, D/→ ile gazla, trafikte makas at ve yanına
-              gelen rakiplere [F] selektör yap!
-            </div>
           )}
         </div>
 
-        {/* Continuous Lateral Position Telemetry */}
-        <div className="pixel-inset flex items-center justify-between px-3 py-2 lg:col-span-3">
-          <span className="font-pixel text-[10px] tracking-wider text-slate-400">
-            YOL KONUMU
-          </span>
-          <span className="font-pixel text-xs text-sky-300">
-            {getLaneZoneLabelTr(hud.lateralY)}
-          </span>
-        </div>
-      </section>
+        {/* FLOATING BOTTOM-CENTER DIGITAL TELEMETRY CLUSTER */}
+        <div className="safe-pb pointer-events-none absolute bottom-1 left-1/2 z-20 -translate-x-1/2">
+          <div className="flex items-center gap-2.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-3 py-1.5 shadow-xl backdrop-blur-md">
+            <div className="flex flex-col items-end leading-none">
+              <span className="font-mono text-lg font-bold text-sky-300 sm:text-xl">
+                {Math.round(hud.speedKmh)}
+              </span>
+              <span className="font-pixel text-[8px] text-slate-400">KM/S</span>
+            </div>
 
-      {/* MAIN 768x432 MIDNIGHT EXPRESSWAY CANVAS */}
-      <section className="pixel-panel relative flex min-h-[220px] flex-1 items-center justify-center overflow-hidden p-2">
-        <div className="pixel-inset relative flex h-full w-full items-center justify-center overflow-hidden bg-[#040710]">
-          <canvas
-            ref={canvasRef}
-            width={HighwayRenderer.LOGICAL_WIDTH}
-            height={HighwayRenderer.LOGICAL_HEIGHT}
-            className="pixel-canvas aspect-video max-h-full max-w-full w-full object-contain"
-          />
-        </div>
-      </section>
-
-      {/* BOTTOM HIGHWAY COCKPIT CONTROLS (Hold-to-Steer Analog Controls) */}
-      <section className="pixel-panel grid grid-cols-1 gap-2.5 p-3 md:grid-cols-12 md:items-center">
-        {/* Left: Continuous Hold-to-Steer (SOLA KAY / SAĞA KAY) + Brake */}
-        <div className="grid grid-cols-3 gap-1.5 md:col-span-4">
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setSteerUpPtr(true);
-            }}
-            onPointerUp={() => setSteerUpPtr(false)}
-            onPointerCancel={() => setSteerUpPtr(false)}
-            className={`pixel-btn flex h-16 select-none flex-col items-center justify-center ${
-              steerUpPressed
-                ? 'border-sky-400 bg-sky-600/35 text-white'
-                : 'bg-[#121826] text-sky-200 hover:border-sky-400/70'
-            }`}
-          >
-            <span className="font-pixel text-[11px]">SOLA KAY</span>
-            <span className="text-[9px] text-slate-400">[W / ↑]</span>
-          </button>
-
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setSteerDownPtr(true);
-            }}
-            onPointerUp={() => setSteerDownPtr(false)}
-            onPointerCancel={() => setSteerDownPtr(false)}
-            className={`pixel-btn flex h-16 select-none flex-col items-center justify-center ${
-              steerDownPressed
-                ? 'border-sky-400 bg-sky-600/35 text-white'
-                : 'bg-[#121826] text-sky-200 hover:border-sky-400/70'
-            }`}
-          >
-            <span className="font-pixel text-[11px]">SAĞA KAY</span>
-            <span className="text-[9px] text-slate-400">[S / ↓]</span>
-          </button>
-
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setBrakePtr(true);
-            }}
-            onPointerUp={() => setBrakePtr(false)}
-            onPointerCancel={() => setBrakePtr(false)}
-            className={`pixel-btn flex h-16 select-none flex-col items-center justify-center ${
-              brakePressed
-                ? 'border-rose-400 bg-rose-600/45 text-white'
-                : 'bg-[#1a131d] text-rose-200 hover:border-rose-400/70'
-            }`}
-          >
-            <span className="font-pixel text-xs">FREN</span>
-            <span className="text-[9px] text-slate-400">[A / ←]</span>
-          </button>
-        </div>
-
-        {/* Center: Compact Digital Highway Cluster (KM/S, Gear, RPM Bar, Turbo PSI, NOS) */}
-        <div className="flex flex-wrap items-center justify-center gap-2.5 md:col-span-4">
-          <div className="pixel-inset flex flex-1 flex-col gap-1.5 px-3 py-2">
-            <div className="flex items-baseline justify-between">
-              <div>
-                <span className="font-mono text-2xl font-bold text-sky-300">
-                  {Math.round(hud.speedKmh)}
-                </span>
-                <span className="ml-1 font-pixel text-[10px] text-slate-400">KM/S</span>
-              </div>
-              <div className="flex items-center gap-2">
+            <div className="flex w-28 flex-col gap-1 sm:w-40">
+              <div className="flex items-center justify-between font-mono text-[10px]">
+                <span className="font-bold text-slate-200">{Math.round(hud.rpm)} RPM</span>
                 {playerPerf.maxBoostPsi > 0 && (
-                  <span className="font-mono text-[11px] text-cyan-300">
-                    {hud.boostPsi.toFixed(1)} PSI
-                  </span>
+                  <span className="text-cyan-300">{hud.boostPsi.toFixed(1)} PSI</span>
                 )}
-                <span className="border border-amber-500/60 bg-slate-900 px-2 py-0.5 font-mono text-sm font-bold text-amber-400">
-                  {hud.gear === 0 ? 'N' : hud.gear}
-                </span>
               </div>
+              <div className="h-2 w-full overflow-hidden rounded-sm border border-slate-700 bg-slate-950">
+                <div
+                  className={`h-full transition-[width] duration-75 ${
+                    rpmPct >= 90
+                      ? 'bg-rose-500'
+                      : rpmPct >= 78
+                        ? 'bg-emerald-400'
+                        : 'bg-amber-400'
+                  }`}
+                  style={{ width: `${rpmPct}%` }}
+                />
+              </div>
+              {hud.nosMaxSec > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <span className="font-pixel text-[8px] text-cyan-300">NOS</span>
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-slate-900">
+                    <div
+                      className={`h-full ${hud.nosActive ? 'bg-cyan-300' : 'bg-sky-500'}`}
+                      style={{ width: `${nosPct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Crisp RPM bar */}
-            <div className="h-3 w-full border border-[#2a3242] bg-slate-950">
-              <div
-                className={`h-full transition-[width] duration-75 ${
-                  rpmPct >= 90
-                    ? 'bg-rose-500'
-                    : rpmPct >= 78
-                      ? 'bg-emerald-400'
-                      : 'bg-amber-400'
-                }`}
-                style={{ width: `${rpmPct}%` }}
-              />
-            </div>
-            <div className="flex justify-between font-mono text-[9px] text-slate-400">
-              <span>{Math.round(hud.rpm)} RPM</span>
-              <span>REDLINE {redlineRpm}</span>
+            <div className="flex h-9 w-9 items-center justify-center rounded border border-amber-400/70 bg-slate-900/90 font-pixel text-lg text-amber-400">
+              {hud.gear === 0 ? 'N' : hud.gear}
             </div>
           </div>
-
-          {hud.nosMaxSec > 0 && (
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setNosPtr(true);
-              }}
-              onPointerUp={() => setNosPtr(false)}
-              onPointerCancel={() => setNosPtr(false)}
-              className={`pixel-btn flex h-16 w-20 select-none flex-col items-center justify-center ${
-                nosPressed || hud.nosActive
-                  ? 'border-cyan-200 bg-cyan-500/60 text-white'
-                  : 'border-cyan-400 bg-blue-950/80 text-cyan-200'
-              }`}
-            >
-              <span className="font-pixel text-xs">NOS</span>
-              <span className="font-mono text-[9px]">{Math.round(nosPct)}%</span>
-            </button>
-          )}
         </div>
 
-        {/* Right: Vites-, Vites+, Gaz */}
-        <div className="grid grid-cols-3 gap-1.5 md:col-span-4">
-          <button
-            type="button"
-            onClick={() => handleShift(-1)}
-            className="pixel-btn flex h-16 flex-col items-center justify-center bg-[#141c2b] text-slate-100 hover:border-sky-400"
-          >
-            <span className="font-pixel text-xs">VİTES -</span>
-            <span className="text-[9px] text-slate-400">[Q]</span>
-          </button>
+        {/* MOBILE / TOUCH EDGE CONTROLS */}
+        {isTouchDevice && (
+          <div className="safe-pl safe-pr safe-pb pointer-events-none absolute inset-x-0 bottom-0 top-0 z-20 flex items-end justify-between px-2 pb-2">
+            {/* Left Edge: Steer Up / Steer Down / Brake */}
+            <div className="pointer-events-auto flex flex-col gap-1.5">
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setSteerUpPtr(true);
+                }}
+                onPointerUp={() => setSteerUpPtr(false)}
+                onPointerCancel={() => setSteerUpPtr(false)}
+                className={`pixel-btn flex h-12 w-16 touch-none select-none items-center justify-center rounded-lg font-pixel text-xs backdrop-blur-sm ${
+                  steerUpPressed
+                    ? 'border-sky-400 bg-sky-600/70 text-white'
+                    : 'border-sky-500/60 bg-slate-950/70 text-sky-200'
+                }`}
+              >
+                ▲ SOL
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setSteerDownPtr(true);
+                }}
+                onPointerUp={() => setSteerDownPtr(false)}
+                onPointerCancel={() => setSteerDownPtr(false)}
+                className={`pixel-btn flex h-12 w-16 touch-none select-none items-center justify-center rounded-lg font-pixel text-xs backdrop-blur-sm ${
+                  steerDownPressed
+                    ? 'border-sky-400 bg-sky-600/70 text-white'
+                    : 'border-sky-500/60 bg-slate-950/70 text-sky-200'
+                }`}
+              >
+                ▼ SAĞ
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setBrakePtr(true);
+                }}
+                onPointerUp={() => setBrakePtr(false)}
+                onPointerCancel={() => setBrakePtr(false)}
+                className={`pixel-btn flex h-14 w-16 touch-none select-none items-center justify-center rounded-lg font-pixel text-xs backdrop-blur-sm ${
+                  brakePressed
+                    ? 'border-rose-400 bg-rose-600/70 text-white'
+                    : 'border-rose-500/60 bg-slate-950/70 text-rose-200'
+                }`}
+              >
+                FREN
+              </button>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => handleShift(1)}
-            className={`pixel-btn flex h-16 flex-col items-center justify-center ${
-              rpmPct >= 86
-                ? 'border-emerald-400 bg-emerald-900/45 text-emerald-100'
-                : 'bg-[#141c2b] text-slate-100 hover:border-amber-400'
-            }`}
-          >
-            <span className="font-pixel text-xs">VİTES +</span>
-            <span className="text-[9px] text-slate-400">[E]</span>
-          </button>
-
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setGasPtr(true);
-            }}
-            onPointerUp={() => setGasPtr(false)}
-            onPointerCancel={() => setGasPtr(false)}
-            className={`pixel-btn flex h-16 select-none flex-col items-center justify-center ${
-              gasPressed
-                ? 'border-emerald-400 bg-emerald-600/45 text-white'
-                : 'bg-[#12211c] text-emerald-200 hover:border-emerald-400/70'
-            }`}
-          >
-            <span className="font-pixel text-xs">GAZ</span>
-            <span className="text-[9px] text-slate-400">[D / →]</span>
-          </button>
-        </div>
+            {/* Right Edge: optional NOS, V-/V+ row, GAZ */}
+            <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+              {hud.nosMaxSec > 0 && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setNosPtr(true);
+                  }}
+                  onPointerUp={() => setNosPtr(false)}
+                  onPointerCancel={() => setNosPtr(false)}
+                  className={`pixel-btn flex h-11 w-16 touch-none select-none items-center justify-center rounded-lg font-pixel text-xs backdrop-blur-sm ${
+                    nosPressed || hud.nosActive
+                      ? 'border-cyan-200 bg-cyan-500/75 text-white'
+                      : 'border-cyan-400/70 bg-blue-950/75 text-cyan-200'
+                  }`}
+                >
+                  NOS
+                </button>
+              )}
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleShift(-1)}
+                  className="pixel-btn flex h-11 w-11 touch-none select-none items-center justify-center rounded-lg border-slate-600/80 bg-slate-950/75 font-pixel text-xs text-sky-200 backdrop-blur-sm active:scale-95"
+                >
+                  V-
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleShift(1)}
+                  className={`pixel-btn flex h-11 w-11 touch-none select-none items-center justify-center rounded-lg font-pixel text-xs backdrop-blur-sm active:scale-95 ${
+                    rpmPct >= 86
+                      ? 'border-emerald-400 bg-emerald-900/75 text-emerald-100'
+                      : 'border-slate-600/80 bg-slate-950/75 text-amber-200'
+                  }`}
+                >
+                  V+
+                </button>
+              </div>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setGasPtr(true);
+                }}
+                onPointerUp={() => setGasPtr(false)}
+                onPointerCancel={() => setGasPtr(false)}
+                className={`pixel-btn flex h-16 w-16 touch-none select-none items-center justify-center rounded-lg font-pixel text-xs backdrop-blur-sm ${
+                  gasPressed
+                    ? 'border-emerald-400 bg-emerald-600/75 text-white'
+                    : 'border-emerald-500/60 bg-slate-950/70 text-emerald-200'
+                }`}
+              >
+                GAZ
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

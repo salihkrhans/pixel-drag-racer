@@ -22,6 +22,7 @@ import {
   getTierRaceRewards,
 } from '../engine/PerformanceCalculator';
 import { DragStripRenderer } from '../graphics/DragStripRenderer';
+import { useIsTouchDevice } from '../hooks/useIsTouchDevice';
 import type {
   Car,
   CareerBoss,
@@ -77,58 +78,6 @@ function getTireTempStatus(
   return { label: 'AŞIRI SICAK', colorClass: 'text-rose-400' };
 }
 
-function getPhaseBanner(
-  phase: RacePhase,
-  treeState: ChristmasTreeState,
-  tireTempC: number,
-  idealMinC: number,
-  idealMaxC: number,
-  distanceLabelTr: string
-): { title: string; subtitle: string; accentClass: string } {
-  if (phase === 'burnout') {
-    const inWindow = tireTempC >= idealMinC && tireTempC <= idealMaxC;
-    return {
-      title: 'AŞAMA 1 — LASTİK ISITMA',
-      subtitle: inWindow
-        ? 'Lastikler ideal sıcaklıkta! ÇİZGİYE GEÇ (STAGE) butonuna bas.'
-        : `GAZ + FREN basılı tutarak lastikleri ${idealMinC}°C–${idealMaxC}°C aralığına ısıt.`,
-      accentClass: inWindow
-        ? 'border-emerald-400/70 bg-emerald-950/50 text-emerald-200'
-        : 'border-amber-400/70 bg-amber-950/40 text-amber-200',
-    };
-  }
-  if (phase === 'staging') {
-    const lightText =
-      treeState === 'staged'
-        ? 'Işıklar hazırlanıyor... Fren + Gaz ile devir tut veya yeşili bekle!'
-        : 'DİKKAT! 3 sarı ışıktan sonra YEŞİL yandığında fırlama yap!';
-    return {
-      title: 'AŞAMA 2 — BAŞLANGIÇ ÇİZGİSİ',
-      subtitle: lightText,
-      accentClass: 'border-amber-400 bg-amber-950/50 text-amber-200',
-    };
-  }
-  if (phase === 'false_start') {
-    return {
-      title: 'ERKEN KALKIŞ! (DİSKALİFİYE)',
-      subtitle: 'Yeşil ışık yanmadan çizgiyi geçtin. Tekrar deneyebilirsin.',
-      accentClass: 'border-rose-500 bg-rose-950/70 text-rose-200',
-    };
-  }
-  if (phase === 'racing') {
-    return {
-      title: `YEŞİL IŞIK — ${distanceLabelTr} YARIŞ!`,
-      subtitle: 'Vites ışığını takip et ve devir kesiciye girmeden vites yükselt!',
-      accentClass: 'border-emerald-400 bg-emerald-950/50 text-emerald-200',
-    };
-  }
-  return {
-    title: 'YARIŞ TAMAMLANDI',
-    subtitle: `${distanceLabelTr} dereceleri aşağıda listelendi.`,
-    accentClass: 'border-sky-400 bg-sky-950/50 text-sky-200',
-  };
-}
-
 const TOURNAMENT_ROUNDS: Array<{
   round: 1 | 2 | 3;
   nameTr: string;
@@ -163,7 +112,9 @@ export function RaceScreen({
   onReturnGarage,
 }: RaceScreenProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isTouchDevice = useIsTouchDevice();
   const [raceRunId, setRaceRunId] = useState(0);
+  const [setupDrawerOpen, setSetupDrawerOpen] = useState(false);
   const [summary, setSummary] = useState<RaceSummaryResult | null>(null);
   const [throttlePressed, setThrottlePressed] = useState(false);
   const [brakePressed, setBrakePressed] = useState(false);
@@ -395,6 +346,7 @@ export function RaceScreen({
 
   const handleAdvanceToStaging = useCallback(() => {
     ensureAudioStarted();
+    setSetupDrawerOpen(false);
     const sim = simRef.current;
     if (sim.phase !== 'burnout') return;
 
@@ -849,14 +801,7 @@ export function RaceScreen({
 
   const idealMinC = playerPerf.idealTireTempMinC;
   const idealMaxC = playerPerf.idealTireTempMaxC;
-  const banner = getPhaseBanner(
-    hud.phase,
-    hud.treeState,
-    hud.tireTempC,
-    idealMinC,
-    idealMaxC,
-    distanceOpt.labelTr
-  );
+  const tireInWindow = hud.tireTempC >= idealMinC && hud.tireTempC <= idealMaxC;
   const tireStatus = getTireTempStatus(hud.tireTempC, idealMinC, idealMaxC);
   const tirePct = Math.max(
     0,
@@ -877,6 +822,7 @@ export function RaceScreen({
 
   const redlineRpm = playerPerf.effectiveEngine.redlineRpm;
   const maxScaleRpm = redlineRpm > 8800 ? 10000 : 9000;
+  const rpmPct = Math.max(0, Math.min(100, (hud.rpm / maxScaleRpm) * 100));
   const optimalShiftRpm = redlineRpm - 850;
   const urgentShiftRpm = redlineRpm - 300;
   const shiftLightMode: 'off' | 'green' | 'red' =
@@ -898,869 +844,686 @@ export function RaceScreen({
   const setupLocked = hud.phase !== 'burnout';
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-[1440px] flex-col gap-2 p-2.5 sm:p-3">
-      {/* PRE-RACE SETUP BAR: Race Mode, Multi-Distance & Track Condition */}
-      <section className="pixel-panel flex flex-col gap-2 p-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Mode Switch: Quick Race, Career Bosses, 3-Round Knockout Tournament */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              disabled={setupLocked}
-              onClick={() => setRaceMode('quick')}
-              className={`pixel-btn px-2.5 py-1.5 font-pixel text-[10px] ${
-                raceMode === 'quick'
-                  ? 'border-amber-400 bg-amber-500/20 text-amber-300'
-                  : 'bg-[#121824] text-slate-300 hover:border-slate-500'
-              } ${setupLocked ? 'cursor-not-allowed opacity-60' : ''}`}
-            >
-              SERBEST YARIŞ (HIZLI KAPIŞMA)
-            </button>
-            <button
-              type="button"
-              disabled={setupLocked}
-              onClick={() => {
-                setRaceMode('boss');
-                setConditionId(selectedBoss.defaultCondition);
-                setDistanceId('quarter');
-              }}
-              className={`pixel-btn px-2.5 py-1.5 font-pixel text-[10px] ${
-                raceMode === 'boss'
-                  ? 'border-rose-400 bg-rose-500/20 text-rose-200'
-                  : 'bg-[#121824] text-slate-300 hover:border-slate-500'
-              } ${setupLocked ? 'cursor-not-allowed opacity-60' : ''}`}
-            >
-              KARİYER PATRONLARI (BOSS SAVAŞI)
-            </button>
-            <button
-              type="button"
-              disabled={setupLocked}
-              onClick={() => {
-                setRaceMode('tournament');
-                setTournamentRound(1);
-                setDistanceId('quarter');
-              }}
-              className={`pixel-btn px-2.5 py-1.5 font-pixel text-[10px] ${
-                raceMode === 'tournament'
-                  ? 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200'
-                  : 'bg-[#121824] text-slate-300 hover:border-slate-500'
-              } ${setupLocked ? 'cursor-not-allowed opacity-60' : ''}`}
-            >
-              ELEME TURNUVASI (3 TUR)
-            </button>
-          </div>
-
-          {/* Distance Selector */}
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="mr-1 text-[10px] tracking-wider text-slate-400">
-              MESAFE:
-            </span>
-            {RACE_DISTANCE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                disabled={setupLocked}
-                onClick={() => setDistanceId(opt.id)}
-                className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
-                  distanceId === opt.id
-                    ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                    : 'bg-[#121824] text-slate-400 hover:text-slate-200'
-                } ${setupLocked ? 'cursor-not-allowed opacity-60' : ''}`}
-              >
-                {opt.labelTr}
-              </button>
-            ))}
-          </div>
-
-          {/* Track Condition Selector */}
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="mr-1 text-[10px] tracking-wider text-slate-400">
-              PİST KOŞULU:
-            </span>
-            {TRACK_CONDITION_OPTIONS.map((cond) => (
-              <button
-                key={cond.id}
-                type="button"
-                disabled={setupLocked}
-                onClick={() => setConditionId(cond.id)}
-                className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
-                  conditionId === cond.id
-                    ? cond.isRain
-                      ? 'border-cyan-400 bg-cyan-950/70 text-cyan-200'
-                      : cond.isNight
-                        ? 'border-indigo-400 bg-indigo-950/70 text-indigo-200'
-                        : 'border-amber-400 bg-amber-950/50 text-amber-200'
-                    : 'bg-[#121824] text-slate-400 hover:text-slate-200'
-                } ${setupLocked ? 'cursor-not-allowed opacity-60' : ''}`}
-              >
-                {cond.labelTr}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* 3-Round Single-Elimination Tournament Bracket Strip */}
-        {raceMode === 'tournament' && hud.phase === 'burnout' && (
-          <div className="space-y-2 border-t border-slate-800 pt-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-pixel text-fuchsia-300">
-                ELEME TURNUVASI FİKSTÜRÜ — SINIF {playerPerf.performanceClass}
-              </span>
-              <span className="border border-amber-400/60 bg-amber-950/50 px-2 py-0.5 font-pixel text-[10px] text-amber-300">
-                ★ ŞAMPİYONLUK ÖDÜLÜ (3.5x): {tournamentChampionPrize.toLocaleString('tr-TR')} $
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {TOURNAMENT_ROUNDS.map((tr) => {
-                const isCurrent = tr.round === tournamentRound;
-                const isDone = tr.round < tournamentRound;
-                return (
-                  <div
-                    key={tr.round}
-                    className={`border-2 px-3 py-2 text-xs ${
-                      isDone
-                        ? 'border-emerald-500/70 bg-emerald-950/35 text-emerald-200'
-                        : isCurrent
-                          ? 'border-fuchsia-400 bg-fuchsia-950/45 text-white'
-                          : 'border-slate-800 bg-[#101622] text-slate-500'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-pixel text-[11px]">
-                        {tr.round}. TUR — {tr.nameTr.toUpperCase()}
-                      </span>
-                      <span className="font-pixel text-[10px]">
-                        {isDone ? '✓ GEÇİLDİ' : isCurrent ? '● AKTİF' : 'KİLİTLİ'}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-[10px] opacity-90">
-                      Rakip: {tr.driverNameTr} ({rivalClassLabel})
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Career Bosses Strip (visible in Boss Battle mode during pre-race burnout) */}
-        {raceMode === 'boss' && hud.phase === 'burnout' && (
-          <div className="space-y-2 border-t border-slate-800 pt-2">
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
-              {CAREER_BOSSES.map((boss) => {
-                const isSelected = boss.id === selectedBoss.id;
-                const isDefeated = defeatedBossIds.includes(boss.id);
-                return (
-                  <button
-                    key={boss.id}
-                    type="button"
-                    onClick={() => handleSelectBoss(boss)}
-                    className={`pixel-btn flex flex-col gap-1 p-2 text-left ${
-                      isSelected
-                        ? 'border-rose-400 bg-rose-950/40 text-white'
-                        : 'bg-[#111723] text-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="truncate font-pixel text-[11px] text-amber-300">
-                        {boss.driverNameTr}
-                      </span>
-                      <span className="shrink-0 border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-pixel text-[9px] text-slate-200">
-                        {boss.badgeClass} {boss.badgeRating}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[10px] text-slate-400">
-                      <span>{boss.carNameTr}</span>
-                      <span className="font-mono font-bold text-emerald-400">
-                        {boss.rewardCash.toLocaleString('tr-TR')} $
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-1 pt-0.5 text-[9px]">
-                      {boss.hasPinkSlip ? (
-                        <span className="border border-fuchsia-400/60 bg-fuchsia-950/60 px-1.5 py-0.5 font-pixel text-fuchsia-200">
-                          PEMBE KAĞIT / ARAÇ ÖDÜLÜ
-                        </span>
-                      ) : (
-                        <span className="text-slate-500">Nakit Ödül</span>
-                      )}
-                      {isDefeated && (
-                        <span className="font-pixel text-emerald-400">✓ YENİLDİ</span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Active Boss Trash-Talk Dialogue Banner */}
-            <div className="pixel-inset flex flex-wrap items-center justify-between gap-2 border-rose-500/40 px-3 py-1.5 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="font-pixel text-[10px] text-rose-400">
-                  {selectedBoss.driverNameTr}:
-                </span>
-                <span className="italic text-slate-200">{selectedBoss.introQuoteTr}</span>
+    <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#070a11]">
+      {/* COMPACT TOP RACE SETUP & TELEMETRY STRIP */}
+      <section className="relative z-20 shrink-0 border-b border-[#252e3f] bg-[#0d111a]/95 px-2 py-1.5 sm:px-3">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-1.5">
+          {/* Row 1: Mode, Distance, Condition (only visible pre-race or compact summary) */}
+          {!setupLocked && (
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRaceMode('quick');
+                    setSetupDrawerOpen(false);
+                  }}
+                  className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
+                    raceMode === 'quick'
+                      ? 'border-amber-400 bg-amber-500/20 text-amber-300'
+                      : 'bg-[#121824] text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  SERBEST
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRaceMode('boss');
+                    setConditionId(selectedBoss.defaultCondition);
+                    setDistanceId('quarter');
+                    setSetupDrawerOpen(true);
+                  }}
+                  className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
+                    raceMode === 'boss'
+                      ? 'border-rose-400 bg-rose-500/20 text-rose-200'
+                      : 'bg-[#121824] text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  PATRON ({selectedBoss.order}/{CAREER_BOSSES.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRaceMode('tournament');
+                    setTournamentRound(1);
+                    setDistanceId('quarter');
+                    setSetupDrawerOpen(true);
+                  }}
+                  className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
+                    raceMode === 'tournament'
+                      ? 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200'
+                      : 'bg-[#121824] text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  TURNUVA ({tournamentRound}/3)
+                </button>
               </div>
-              {selectedBoss.hasPinkSlip && (
-                <span className="font-pixel text-[10px] text-fuchsia-300">
-                  ★ KAZANIRSAN {selectedBoss.carNameTr.toUpperCase()} GARAJINA EKLENİR!
+
+              {(raceMode === 'boss' || raceMode === 'tournament') && (
+                <button
+                  type="button"
+                  onClick={() => setSetupDrawerOpen((v) => !v)}
+                  className={`pixel-btn shrink-0 px-2 py-1 font-pixel text-[10px] ${
+                    setupDrawerOpen
+                      ? 'border-amber-400 bg-amber-500/15 text-amber-300'
+                      : 'bg-[#141b29] text-slate-200'
+                  }`}
+                >
+                  {setupDrawerOpen ? '▲ LİSTEYİ GİZLE' : '▼ SEÇİM / FİKSTÜR'}
+                </button>
+              )}
+
+              <div className="mx-0.5 h-4 w-px shrink-0 bg-slate-800" />
+
+              <div className="flex shrink-0 items-center gap-1">
+                {RACE_DISTANCE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDistanceId(opt.id)}
+                    className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
+                      distanceId === opt.id
+                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                        : 'bg-[#121824] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {opt.labelTr}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mx-0.5 h-4 w-px shrink-0 bg-slate-800" />
+
+              <div className="flex shrink-0 items-center gap-1">
+                {TRACK_CONDITION_OPTIONS.map((cond) => (
+                  <button
+                    key={cond.id}
+                    type="button"
+                    onClick={() => setConditionId(cond.id)}
+                    className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
+                      conditionId === cond.id
+                        ? cond.isRain
+                          ? 'border-cyan-400 bg-cyan-950/70 text-cyan-200'
+                          : cond.isNight
+                            ? 'border-indigo-400 bg-indigo-950/70 text-indigo-200'
+                            : 'border-amber-400 bg-amber-950/50 text-amber-200'
+                        : 'bg-[#121824] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {cond.labelTr}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Row 2: Compact Distance Progress + Stage Action / Clock + Tire Temp */}
+          <div className="flex items-center justify-between gap-2 sm:gap-3">
+            {/* Distance bar */}
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <span className="hidden font-pixel text-[10px] text-slate-400 sm:inline">
+                {distanceOpt.meters}m
+              </span>
+              <div className="pixel-inset relative h-4 flex-1 overflow-hidden px-1">
+                {[25, 50, 75].map((pct) => (
+                  <div
+                    key={pct}
+                    className="absolute top-0 bottom-0 w-px bg-slate-700/60"
+                    style={{ left: `${pct}%` }}
+                  />
+                ))}
+                <div
+                  className="absolute top-0.5 h-1.5 w-3 -translate-x-1/2 bg-sky-400 shadow-[0_0_5px_#38bdf8]"
+                  style={{ left: `${Math.max(3, Math.min(97, rivalPct))}%` }}
+                />
+                <div
+                  className="absolute bottom-0.5 h-1.5 w-3 -translate-x-1/2 bg-amber-400 shadow-[0_0_5px_#fbbf24]"
+                  style={{ left: `${Math.max(3, Math.min(97, playerPct))}%` }}
+                />
+              </div>
+              <span className="shrink-0 font-mono text-[11px] font-bold text-amber-300">
+                {Math.round(hud.playerDistanceM)}m
+              </span>
+            </div>
+
+            {/* Center Stage Action or Live Timer */}
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="hidden rounded border border-emerald-500/40 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300 md:inline">
+                +{activeRewards.winCash.toLocaleString('tr-TR')} $
+              </span>
+              {conditionOpt.isRain && (
+                <span className="hidden rounded border border-cyan-400/50 bg-cyan-950/60 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200 lg:inline">
+                  ISLAK %78
+                </span>
+              )}
+              {hud.phase === 'burnout' ? (
+                <button
+                  type="button"
+                  onClick={handleAdvanceToStaging}
+                  className={`pixel-btn px-2.5 py-1 font-pixel text-[10px] font-bold sm:px-3 sm:text-[11px] ${
+                    tireInWindow
+                      ? 'border-emerald-300 bg-emerald-400 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.45)] hover:bg-emerald-300'
+                      : 'border-amber-300 bg-amber-500 text-slate-950 hover:bg-amber-400'
+                  }`}
+                >
+                  ÇİZGİYE GEÇ (STAGE)
+                </button>
+              ) : hud.phase === 'staging' ? (
+                <span className="rounded border border-amber-400/70 bg-amber-950/60 px-2 py-0.5 font-pixel text-[10px] text-amber-300">
+                  {hud.treeState === 'staged' ? 'HAZIRLAN' : 'YEŞİLİ BEKLE'}
+                </span>
+              ) : (
+                <span className="rounded border border-slate-700 bg-slate-900/90 px-2 py-0.5 font-mono text-xs font-bold text-white">
+                  {hud.raceClockSec.toFixed(2)} sn
                 </span>
               )}
             </div>
+
+            {/* Compact Tire Temp */}
+            <div className="flex w-28 shrink-0 items-center gap-1.5 sm:w-44">
+              <div className="pixel-inset relative h-3.5 flex-1 overflow-hidden">
+                <div
+                  className="absolute top-0 bottom-0 border-x border-emerald-400/80 bg-emerald-500/20"
+                  style={{
+                    left: `${idealStartPct}%`,
+                    width: `${idealWidthPct}%`,
+                  }}
+                />
+                <div
+                  className={`h-full transition-[width] duration-75 ${
+                    hud.tireTempC < idealMinC
+                      ? 'bg-sky-500'
+                      : hud.tireTempC <= idealMaxC
+                        ? 'bg-emerald-400'
+                        : 'bg-rose-500'
+                  }`}
+                  style={{ width: `${tirePct}%` }}
+                />
+              </div>
+              <span className={`font-mono text-[10px] font-bold ${tireStatus.colorClass}`}>
+                {Math.round(hud.tireTempC)}°C
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Floating Boss / Tournament Picker Overlay (never pushes canvas) */}
+        {setupDrawerOpen && !setupLocked && (raceMode === 'boss' || raceMode === 'tournament') && (
+          <div className="pixel-panel absolute top-full right-2 left-2 z-30 mx-auto mt-1 max-h-[65dvh] max-w-[1200px] overflow-y-auto p-3 shadow-2xl">
+            {raceMode === 'tournament' ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-pixel text-fuchsia-300">
+                    ELEME TURNUVASI — SINIF {playerPerf.performanceClass}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="border border-amber-400/60 bg-amber-950/50 px-2 py-0.5 font-pixel text-[10px] text-amber-300">
+                      ★ ŞAMPİYONLUK: {tournamentChampionPrize.toLocaleString('tr-TR')} $
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSetupDrawerOpen(false)}
+                      className="pixel-btn bg-slate-900 px-2 py-0.5 font-pixel text-[10px] text-slate-300"
+                    >
+                      KAPAT
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {TOURNAMENT_ROUNDS.map((tr) => {
+                    const isCurrent = tr.round === tournamentRound;
+                    const isDone = tr.round < tournamentRound;
+                    return (
+                      <div
+                        key={tr.round}
+                        className={`border-2 px-3 py-2 text-xs ${
+                          isDone
+                            ? 'border-emerald-500/70 bg-emerald-950/35 text-emerald-200'
+                            : isCurrent
+                              ? 'border-fuchsia-400 bg-fuchsia-950/45 text-white'
+                              : 'border-slate-800 bg-[#101622] text-slate-500'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-pixel text-[11px]">
+                            {tr.round}. TUR — {tr.nameTr.toUpperCase()}
+                          </span>
+                          <span className="font-pixel text-[10px]">
+                            {isDone ? '✓ GEÇİLDİ' : isCurrent ? '● AKTİF' : 'KİLİTLİ'}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[10px] opacity-90">
+                          Rakip: {tr.driverNameTr} ({rivalClassLabel})
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-pixel text-xs text-rose-300">
+                    KARİYER PATRONU SEÇ
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSetupDrawerOpen(false)}
+                    className="pixel-btn bg-slate-900 px-2 py-0.5 font-pixel text-[10px] text-slate-300"
+                  >
+                    KAPAT
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {CAREER_BOSSES.map((boss) => {
+                    const isSelected = boss.id === selectedBoss.id;
+                    const isDefeated = defeatedBossIds.includes(boss.id);
+                    return (
+                      <button
+                        key={boss.id}
+                        type="button"
+                        onClick={() => {
+                          handleSelectBoss(boss);
+                          setSetupDrawerOpen(false);
+                        }}
+                        className={`pixel-btn flex flex-col gap-1 p-2 text-left ${
+                          isSelected
+                            ? 'border-rose-400 bg-rose-950/40 text-white'
+                            : 'bg-[#111723] text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate font-pixel text-[11px] text-amber-300">
+                            {boss.driverNameTr}
+                          </span>
+                          <span className="shrink-0 border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-pixel text-[9px] text-slate-200">
+                            {boss.badgeClass} {boss.badgeRating}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>{boss.carNameTr}</span>
+                          <span className="font-mono font-bold text-emerald-400">
+                            {boss.rewardCash.toLocaleString('tr-TR')} $
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1 pt-0.5 text-[9px]">
+                          {boss.hasPinkSlip ? (
+                            <span className="border border-fuchsia-400/60 bg-fuchsia-950/60 px-1.5 py-0.5 font-pixel text-fuchsia-200">
+                              PEMBE KAĞIT / ARAÇ ÖDÜLÜ
+                            </span>
+                          ) : (
+                            <span className="text-slate-500">Nakit Ödül</span>
+                          )}
+                          {isDefeated && (
+                            <span className="font-pixel text-emerald-400">✓ YENİLDİ</span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="pixel-inset flex flex-wrap items-center justify-between gap-2 border-rose-500/40 px-3 py-1.5 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-pixel text-[10px] text-rose-400">
+                      {selectedBoss.driverNameTr}:
+                    </span>
+                    <span className="italic text-slate-200">{selectedBoss.introQuoteTr}</span>
+                  </div>
+                  {selectedBoss.hasPinkSlip && (
+                    <span className="font-pixel text-[10px] text-fuchsia-300">
+                      ★ KAZANIRSAN {selectedBoss.carNameTr.toUpperCase()} GARAJINA EKLENİR!
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>
 
-      {/* TOP STRIP: Distance Progress, Race Prompt & Tire Temperature */}
-      <section className="pixel-panel grid grid-cols-1 gap-2.5 p-2.5 lg:grid-cols-12 lg:items-center">
-        {/* Distance Progress Bar */}
-        <div className="space-y-1.5 lg:col-span-4">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-pixel text-slate-200">
-              PİST MESAFESİ (0m — {distanceOpt.meters}m)
-            </span>
-            <span className="font-mono font-bold text-amber-300">
-              {Math.round(hud.playerDistanceM)} m / {distanceOpt.meters} m
-            </span>
-          </div>
-          <div className="pixel-inset relative h-7 overflow-hidden px-1.5 py-1">
-            {[25, 50, 75].map((pct) => (
-              <div
-                key={pct}
-                className="absolute top-0 bottom-0 w-px bg-slate-700/70"
-                style={{ left: `${pct}%` }}
-              />
-            ))}
-            <div
-              className="absolute top-1 h-2 w-4 -translate-x-1/2 border border-sky-200 bg-sky-500 shadow-[0_0_6px_#38bdf8]"
-              style={{ left: `${Math.max(3, Math.min(97, rivalPct))}%` }}
-              title={`Rakip: ${Math.round(hud.rivalDistanceM)} m`}
-            />
-            <div
-              className="absolute bottom-1 h-2 w-4 -translate-x-1/2 border border-amber-100 bg-amber-400 shadow-[0_0_6px_#fbbf24]"
-              style={{ left: `${Math.max(3, Math.min(97, playerPct))}%` }}
-              title={`Sen: ${Math.round(hud.playerDistanceM)} m`}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
-            <span className="flex items-center gap-1 truncate">
-              <span className="inline-block h-2 w-2 shrink-0 bg-amber-400" />
-              SEN ({playerPerf.performanceClass} {playerPerf.performanceRating})
-            </span>
-            <span className="flex items-center gap-1 truncate">
-              <span className="inline-block h-2 w-2 shrink-0 bg-sky-400" />
-              {raceMode === 'boss' ? selectedBoss.driverNameTr : rivalCar.name} (
-              {rivalClassLabel})
-            </span>
-          </div>
-        </div>
+      {/* FULL-VIEWPORT DRAG STRIP CANVAS */}
+      <section className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#090d16]">
+        <canvas
+          ref={canvasRef}
+          width={DragStripRenderer.LOGICAL_WIDTH}
+          height={DragStripRenderer.LOGICAL_HEIGHT}
+          className="pixel-canvas h-full w-full object-contain"
+        />
 
-        {/* Center Phase Prompt & Stage Action */}
-        <div className={`border-2 px-3 py-2 lg:col-span-5 ${banner.accentClass}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-pixel text-xs tracking-wide">{banner.title}</span>
-                <span className="border border-emerald-400/50 bg-slate-950/60 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
-                  ÖDÜL: {activeRewards.winCash.toLocaleString('tr-TR')} $
-                </span>
-                {conditionOpt.isRain && (
-                  <span className="border border-cyan-400/60 bg-cyan-950/70 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200">
-                    ISLAK ZEMİN (%78 TUTUŞ)
-                  </span>
-                )}
-              </div>
-              <div className="mt-0.5 text-[11px] opacity-90">{banner.subtitle}</div>
-            </div>
-
-            {hud.phase === 'burnout' && (
-              <button
-                type="button"
-                onClick={handleAdvanceToStaging}
-                className="pixel-btn shrink-0 border-amber-300 bg-amber-500 px-3 py-2 font-pixel text-xs font-bold text-slate-950 hover:bg-amber-400"
-              >
-                ÇİZGİYE GEÇ (STAGE)
-              </button>
-            )}
-
-            {hud.phase === 'racing' && (
-              <div className="shrink-0 text-right font-mono text-xs">
-                <div className="text-[10px] opacity-75">SÜRE</div>
-                <div className="font-pixel text-sm text-white">
-                  {hud.raceClockSec.toFixed(2)} sn
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Tire Temperature Gauge */}
-        <div className="space-y-1.5 lg:col-span-3">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-pixel text-slate-200">LASTİK SICAKLIĞI</span>
-            <span className={`font-pixel text-[11px] ${tireStatus.colorClass}`}>
-              {Math.round(hud.tireTempC)}°C • {tireStatus.label}
-            </span>
-          </div>
-          <div className="pixel-inset relative h-5 overflow-hidden">
-            <div
-              className="absolute top-0 bottom-0 border-x border-emerald-400/80 bg-emerald-500/20"
-              style={{
-                left: `${idealStartPct}%`,
-                width: `${idealWidthPct}%`,
-              }}
-            />
-            <div
-              className={`h-full transition-[width] duration-75 ${
-                hud.tireTempC < idealMinC
-                  ? 'bg-sky-500'
-                  : hud.tireTempC <= idealMaxC
-                    ? 'bg-emerald-400'
-                    : 'bg-rose-500'
-              }`}
-              style={{ width: `${tirePct}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between text-[10px] text-slate-400">
-            <span>30°C</span>
-            <span className="text-emerald-400">
-              İDEAL: {idealMinC}°C–{idealMaxC}°C
-            </span>
-            <span>135°C</span>
-          </div>
-        </div>
-      </section>
-
-      {/* MAIN PARALLAX DRAG STRIP CANVAS VIEWPORT (480x270) */}
-      <section className="pixel-panel relative flex min-h-[200px] flex-1 items-center justify-center overflow-hidden p-2">
-        <div className="pixel-inset relative flex h-full w-full items-center justify-center overflow-hidden bg-[#090d16]">
-          <canvas
-            ref={canvasRef}
-            width={DragStripRenderer.LOGICAL_WIDTH}
-            height={DragStripRenderer.LOGICAL_HEIGHT}
-            className="pixel-canvas aspect-video max-h-full max-w-full w-full object-contain"
-          />
-
-          {/* Live Badges: Wheelspin & NOS Active */}
-          <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5">
-            {hud.phase === 'racing' && hud.wheelSlip > 0.25 && (
-              <div className="border-2 border-amber-400 bg-amber-950/85 px-2.5 py-1 font-pixel text-xs text-amber-300 shadow-lg">
-                PATİNAJ!
-              </div>
-            )}
-            {hud.nosActive && (
-              <div className="border-2 border-cyan-300 bg-blue-950/90 px-2.5 py-1 font-pixel text-xs text-cyan-200 shadow-[0_0_12px_#38bdf8]">
-                NİTRO AKTİF! (+{playerPerf.nosBonusHp} BG)
-              </div>
-            )}
-          </div>
-
-          {/* Live Reaction Time Toast */}
-          {hud.phase === 'racing' && hud.playerReactionSec !== null && (
-            <div className="pointer-events-none absolute top-3 right-3 border border-emerald-400/70 bg-slate-950/85 px-2.5 py-1 font-mono text-xs text-emerald-300">
-              TEPKİ: {hud.playerReactionSec.toFixed(3)} sn
+        {/* Live Badges: Wheelspin & NOS Active */}
+        <div className="pointer-events-none absolute top-2 left-2 z-10 flex flex-col gap-1">
+          {hud.phase === 'racing' && hud.wheelSlip > 0.25 && (
+            <div className="border border-amber-400 bg-amber-950/85 px-2 py-0.5 font-pixel text-[11px] text-amber-300 shadow-lg">
+              PATİNAJ!
             </div>
           )}
-
-          {/* False Start Disqualification Overlay */}
-          {hud.phase === 'false_start' && (
-            <div className="absolute inset-0 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-[1px]">
-              <div className="pixel-panel w-full max-w-md border-rose-500 p-5 text-center">
-                <div className="font-pixel text-lg text-rose-400">
-                  ERKEN KALKIŞ! (DİSKALİFİYE)
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                  Yeşil ışık yanmadan önce gaz vererek başlangıç fotoselini ihlal ettin.
-                  Başlangıçta devir tutmak için{' '}
-                  <span className="text-amber-300">FREN + GAZ</span> birlikte basılı
-                  tutabilir veya yeşili bekleyebilirsin.
-                </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleRestartRace}
-                    className="pixel-btn border-amber-400 bg-amber-500 px-4 py-2 font-pixel text-xs font-bold text-slate-950 hover:bg-amber-400"
-                  >
-                    TEKRAR DENE
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onReturnGarage}
-                    className="pixel-btn bg-[#182032] px-4 py-2 font-pixel text-xs text-slate-200 hover:border-slate-400"
-                  >
-                    GARAJA DÖN
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Stage 4: Post-Race Results Modal */}
-          {summary && (
-            <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-[2px]">
-              <div className="pixel-panel w-full max-w-lg space-y-3.5 border-amber-400/80 p-5">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                  <div>
-                    <div className="text-[10px] tracking-widest text-slate-400">
-                      {summary.distanceLabelTr} • {summary.conditionLabelTr}
-                    </div>
-                    <h2
-                      className={`mt-1 font-pixel text-xl ${
-                        summary.won ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {summary.won ? 'KAZANDIN!' : 'KAYBETTİN'}
-                    </h2>
-                    <div className="mt-0.5 text-[11px] text-slate-400">
-                      Rakip: {summary.rivalName} ({summary.rivalClassLabel})
-                    </div>
-                  </div>
-                  <div className="pixel-inset border-emerald-500/50 px-3 py-2 text-right">
-                    <div className="text-[10px] text-slate-400">ÖDÜL</div>
-                    <div className="font-pixel text-base text-emerald-400">
-                      +{summary.rewardCash.toLocaleString('tr-TR')} $
-                    </div>
-                  </div>
-                </div>
-
-                {/* Boss Dialogue Quote */}
-                {summary.bossQuoteTr && (
-                  <div className="pixel-inset border-amber-500/40 px-3 py-2 text-xs italic text-slate-200">
-                    {summary.bossQuoteTr}
-                  </div>
-                )}
-
-                {/* Tournament Champion Banner */}
-                {summary.tournamentChampion && (
-                  <div className="border-2 border-amber-400 bg-amber-950/60 px-3 py-2.5 text-center">
-                    <div className="font-pixel text-sm text-amber-300">
-                      ★ TURNUVA ŞAMPİYONU! (3/3 TUR KAZANILDI) ★
-                    </div>
-                    <div className="mt-1 text-xs text-white">
-                      3.5x Büyük Şampiyon Ödülü (
-                      <strong>+{summary.rewardCash.toLocaleString('tr-TR')} $</strong>)
-                      hesabına yatırıldı ve kupa koleksiyonuna eklendi!
-                    </div>
-                  </div>
-                )}
-
-                {/* Tournament Round Eliminated Banner */}
-                {summary.tournamentRound && !summary.won && (
-                  <div className="border border-rose-500/70 bg-rose-950/50 px-3 py-2 text-center font-pixel text-xs text-rose-200">
-                    {TOURNAMENT_ROUNDS[summary.tournamentRound - 1].nameTr.toUpperCase()}{' '}
-                    TURUNDA ELENDİN!
-                  </div>
-                )}
-
-                {/* Pink Slip Car Unlocked Celebration */}
-                {summary.pinkSlipNewlyUnlocked && summary.pinkSlipCar && (
-                  <div className="border-2 border-fuchsia-400 bg-fuchsia-950/60 px-3 py-2.5 text-center">
-                    <div className="font-pixel text-xs text-fuchsia-200">
-                      ★ PEMBE KAĞIT KAZANILDI! ★
-                    </div>
-                    <div className="mt-1 text-xs text-white">
-                      <strong>{summary.pinkSlipCar.name}</strong> kalıcı olarak garajına
-                      eklendi! Garaj ekranından aracını değiştirebilirsin.
-                    </div>
-                  </div>
-                )}
-
-                <div className="pixel-inset overflow-hidden text-xs">
-                  <div className="grid grid-cols-3 border-b border-slate-800 bg-slate-900/90 px-3 py-2 font-pixel text-[11px] text-slate-400">
-                    <span>TELEMETRİ</span>
-                    <span className="text-right text-amber-300">SEN</span>
-                    <span className="text-right text-sky-300">RAKİP</span>
-                  </div>
-                  <div className="divide-y divide-slate-800/80 px-3 font-mono">
-                    <div className="grid grid-cols-3 py-2">
-                      <span className="text-slate-300">
-                        Bitiş Süresi ({summary.distanceM}m)
-                      </span>
-                      <span className="text-right font-bold text-white">
-                        {summary.playerEtSec.toFixed(2)} sn
-                      </span>
-                      <span className="text-right text-slate-300">
-                        {summary.rivalEtSec.toFixed(2)} sn
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 py-2">
-                      <span className="text-slate-300">Tepki Süresi</span>
-                      <span className="text-right font-bold text-emerald-300">
-                        {summary.playerReactionSec.toFixed(3)} sn
-                      </span>
-                      <span className="text-right text-slate-300">
-                        {summary.rivalReactionSec.toFixed(3)} sn
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 py-2">
-                      <span className="text-slate-300">Bitiş Hızı</span>
-                      <span className="text-right font-bold text-amber-300">
-                        {Math.round(summary.playerTrapSpeedKmh)} km/s
-                      </span>
-                      <span className="text-right text-slate-300">
-                        {Math.round(summary.rivalTrapSpeedKmh)} km/s
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap justify-end gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={onReturnGarage}
-                    className="pixel-btn bg-[#182032] px-4 py-2 font-pixel text-xs text-slate-200 hover:border-slate-400"
-                  >
-                    GARAJA DÖN
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRestartRace}
-                    className="pixel-btn border-amber-400 bg-amber-500 px-4 py-2 font-pixel text-xs font-bold text-slate-950 hover:bg-amber-400"
-                  >
-                    {summary.tournamentRound
-                      ? summary.won
-                        ? TOURNAMENT_ROUNDS[summary.tournamentRound - 1].nextButtonTr
-                        : 'YENİ TURNUVA BAŞLAT'
-                      : 'TEKRAR YARIŞ'}
-                  </button>
-                </div>
-              </div>
+          {hud.nosActive && (
+            <div className="border border-cyan-300 bg-blue-950/90 px-2 py-0.5 font-pixel text-[11px] text-cyan-200 shadow-[0_0_12px_#38bdf8]">
+              NİTRO AKTİF! (+{playerPerf.nosBonusHp} BG)
             </div>
           )}
         </div>
-      </section>
 
-      {/* BOTTOM COCKPIT HUD */}
-      <section className="pixel-panel grid grid-cols-1 gap-3 p-3 md:grid-cols-12 md:items-center">
-        {/* LEFT CONTROLS: FREN + VİTES - */}
-        <div className="grid grid-cols-2 gap-2 md:col-span-3">
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setBrakePointer(true);
-            }}
-            onPointerUp={() => setBrakePointer(false)}
-            onPointerCancel={() => setBrakePointer(false)}
-            className={`pixel-btn flex h-20 select-none flex-col items-center justify-center gap-1 ${
-              brakePressed
-                ? 'border-rose-400 bg-rose-600/45 text-white shadow-[inset_0_0_14px_rgba(244,63,94,0.45)]'
-                : 'bg-[#191522] text-rose-200 hover:border-rose-400/70'
-            }`}
-          >
-            <span className="font-pixel text-sm">FREN</span>
-            <span className="text-[10px] text-slate-400">[S / ↓]</span>
-          </button>
+        {/* Live Reaction Time Toast */}
+        {hud.phase === 'racing' && hud.playerReactionSec !== null && (
+          <div className="pointer-events-none absolute top-2 right-2 z-10 border border-emerald-400/70 bg-slate-950/85 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
+            TEPKİ: {hud.playerReactionSec.toFixed(3)} sn
+          </div>
+        )}
 
-          <button
-            type="button"
-            onClick={() => handleShift(-1)}
-            className="pixel-btn flex h-20 select-none flex-col items-center justify-center gap-1 bg-[#141c2b] text-slate-100 hover:border-sky-400 hover:text-sky-200"
-          >
-            <span className="font-pixel text-sm">VİTES -</span>
-            <span className="text-[10px] text-slate-400">[Q / ←]</span>
-          </button>
-        </div>
-
-        {/* CENTER COCKPIT CLUSTER */}
-        <div className="flex flex-wrap items-center justify-center gap-2.5 md:col-span-6">
-          <RpmTachometer
-            rpm={hud.rpm}
-            redlineRpm={redlineRpm}
-            maxScaleRpm={maxScaleRpm}
-            shiftLightMode={shiftLightMode}
-          />
-
-          {hasTurbo && (
-            <TurboBoostGauge
-              boostPsi={hud.boostPsi}
-              maxBoostPsi={playerPerf.maxBoostPsi}
-            />
-          )}
-
-          <div className="flex items-stretch gap-2">
-            <div className="pixel-inset flex min-w-[96px] flex-col justify-between px-2.5 py-2 text-center">
-              <div className="text-[10px] tracking-widest text-slate-400">HIZ</div>
-              <div className="font-pixel text-2xl text-sky-300">
+        {/* FLOATING COMPACT BOTTOM-CENTER TELEMETRY CLUSTER */}
+        <div className="safe-pb pointer-events-none absolute bottom-1 left-1/2 z-20 -translate-x-1/2">
+          <div className="flex items-center gap-2.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-3 py-1.5 shadow-xl backdrop-blur-md">
+            <div className="flex flex-col items-end leading-none">
+              <span className="font-mono text-lg font-bold text-sky-300 sm:text-xl">
                 {Math.round(hud.speedKmh)}
-              </div>
-              <div className="font-pixel text-[10px] text-slate-400">KM/S</div>
+              </span>
+              <span className="font-pixel text-[8px] text-slate-400">KM/S</span>
             </div>
 
-            <div className="pixel-inset flex min-w-[74px] flex-col justify-between border-amber-400/50 px-2.5 py-2 text-center">
-              <div className="text-[10px] tracking-widest text-slate-400">VİTES</div>
+            <div className="flex w-28 flex-col gap-1 sm:w-40">
+              <div className="flex items-center justify-between font-mono text-[10px]">
+                <span className="font-bold text-slate-200">{Math.round(hud.rpm)} RPM</span>
+                {hasTurbo && (
+                  <span className="text-cyan-300">{hud.boostPsi.toFixed(1)} PSI</span>
+                )}
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-sm border border-slate-700 bg-slate-950">
+                <div
+                  className={`h-full transition-[width] duration-75 ${
+                    shiftLightMode === 'red'
+                      ? 'bg-rose-500'
+                      : shiftLightMode === 'green'
+                        ? 'bg-emerald-400'
+                        : 'bg-amber-400'
+                  }`}
+                  style={{ width: `${rpmPct}%` }}
+                />
+              </div>
+              {hasNos && (
+                <div className="flex items-center gap-1.5">
+                  <span className="font-pixel text-[8px] text-cyan-300">NOS</span>
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-slate-900">
+                    <div
+                      className={`h-full ${hud.nosActive ? 'bg-cyan-300' : 'bg-sky-500'}`}
+                      style={{ width: `${nosPct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
               <div
-                className={`font-pixel text-3xl ${
+                className={`flex h-9 w-9 items-center justify-center rounded border bg-slate-900/90 font-pixel text-lg ${
                   hud.isShifting
-                    ? 'text-slate-500'
+                    ? 'border-slate-700 text-slate-500'
                     : hud.gear === 0
-                      ? 'text-sky-300'
-                      : 'text-amber-400'
+                      ? 'border-sky-500/60 text-sky-300'
+                      : 'border-amber-400/70 text-amber-400'
                 }`}
               >
                 {hud.gear === 0 ? 'N' : hud.gear}
               </div>
-              <div className="text-[10px] text-slate-400">
-                {hud.isShifting ? 'GEÇİŞ' : '6 İLERİ'}
+              <span
+                className={`h-3.5 w-3.5 rounded-full border ${
+                  shiftLightMode === 'red'
+                    ? 'animate-pulse border-rose-200 bg-rose-500 shadow-[0_0_10px_#ef4444]'
+                    : shiftLightMode === 'green'
+                      ? 'border-emerald-200 bg-emerald-400 shadow-[0_0_10px_#34d399]'
+                      : 'border-slate-700 bg-slate-900'
+                }`}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* MOBILE / TOUCH EDGE CONTROLS (overlaid along left & right edges, never shrinking track) */}
+        {isTouchDevice && !summary && hud.phase !== 'false_start' && (
+          <div className="safe-pl safe-pr safe-pb pointer-events-none absolute inset-x-0 bottom-0 top-0 z-20 flex items-end justify-between px-2 pb-2">
+            {/* Left Edge: VİTES - above FREN */}
+            <div className="pointer-events-auto flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => handleShift(-1)}
+                className="pixel-btn flex h-12 w-16 touch-none select-none items-center justify-center rounded-lg border-slate-600/80 bg-slate-950/70 font-pixel text-xs text-sky-200 backdrop-blur-sm active:scale-95"
+              >
+                VİTES -
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setBrakePointer(true);
+                }}
+                onPointerUp={() => setBrakePointer(false)}
+                onPointerCancel={() => setBrakePointer(false)}
+                className={`pixel-btn flex h-16 w-16 touch-none select-none items-center justify-center rounded-lg font-pixel text-xs backdrop-blur-sm ${
+                  brakePressed
+                    ? 'border-rose-400 bg-rose-600/70 text-white shadow-[0_0_14px_rgba(244,63,94,0.5)]'
+                    : 'border-rose-500/60 bg-slate-950/70 text-rose-200'
+                }`}
+              >
+                FREN
+              </button>
+            </div>
+
+            {/* Right Edge: optional NOS, VİTES +, GAZ */}
+            <div className="pointer-events-auto flex flex-col items-end gap-2">
+              {hasNos && (
+                <button
+                  type="button"
+                  disabled={hud.nosRemainingSec <= 0 || hud.phase !== 'racing'}
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setNosPointer(true);
+                  }}
+                  onPointerUp={() => setNosPointer(false)}
+                  onPointerCancel={() => setNosPointer(false)}
+                  className={`pixel-btn flex h-11 w-16 touch-none select-none items-center justify-center rounded-lg font-pixel text-xs backdrop-blur-sm ${
+                    hud.nosRemainingSec <= 0 || hud.phase !== 'racing'
+                      ? 'border-slate-800 bg-slate-950/50 text-slate-600'
+                      : nosPressed || hud.nosActive
+                        ? 'border-cyan-200 bg-cyan-500/75 text-white shadow-[0_0_14px_#38bdf8]'
+                        : 'border-cyan-400/70 bg-blue-950/75 text-cyan-200'
+                  }`}
+                >
+                  NOS
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleShift(1)}
+                className={`pixel-btn flex h-12 w-16 touch-none select-none items-center justify-center rounded-lg font-pixel text-xs backdrop-blur-sm active:scale-95 ${
+                  shiftLightMode === 'red'
+                    ? 'border-rose-400 bg-rose-900/75 text-rose-100'
+                    : shiftLightMode === 'green'
+                      ? 'border-emerald-400 bg-emerald-900/75 text-emerald-100'
+                      : 'border-slate-600/80 bg-slate-950/70 text-amber-200'
+                }`}
+              >
+                VİTES +
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setGasPointer(true);
+                }}
+                onPointerUp={() => setGasPointer(false)}
+                onPointerCancel={() => setGasPointer(false)}
+                className={`pixel-btn flex h-16 w-16 touch-none select-none items-center justify-center rounded-lg font-pixel text-xs backdrop-blur-sm ${
+                  throttlePressed
+                    ? 'border-emerald-400 bg-emerald-600/75 text-white shadow-[0_0_16px_rgba(16,185,129,0.55)]'
+                    : 'border-emerald-500/60 bg-slate-950/70 text-emerald-200'
+                }`}
+              >
+                GAZ
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* False Start Disqualification Overlay */}
+        {hud.phase === 'false_start' && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-[1px]">
+            <div className="pixel-panel max-h-[92%] w-full max-w-md overflow-y-auto border-rose-500 p-4 text-center sm:p-5">
+              <div className="font-pixel text-base text-rose-400 sm:text-lg">
+                ERKEN KALKIŞ! (DİSKALİFİYE)
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                Yeşil ışık yanmadan önce gaz vererek başlangıç fotoselini ihlal ettin.
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleRestartRace}
+                  className="pixel-btn border-amber-400 bg-amber-500 px-4 py-2 font-pixel text-xs font-bold text-slate-950 hover:bg-amber-400"
+                >
+                  TEKRAR DENE
+                </button>
+                <button
+                  type="button"
+                  onClick={onReturnGarage}
+                  className="pixel-btn bg-[#182032] px-4 py-2 font-pixel text-xs text-slate-200 hover:border-slate-400"
+                >
+                  GARAJA DÖN
+                </button>
               </div>
             </div>
           </div>
+        )}
 
-          {hasNos && (
-            <div className="pixel-inset flex items-center gap-2 border-cyan-500/50 px-2.5 py-1.5">
-              <div className="flex w-20 flex-col gap-1">
-                <div className="flex items-center justify-between text-[9px]">
-                  <span className="font-pixel text-cyan-300">NİTRO</span>
-                  <span className="font-mono text-cyan-200">{Math.round(nosPct)}%</span>
-                </div>
-                <div className="h-3 w-full border border-cyan-700/80 bg-slate-950">
-                  <div
-                    className={`h-full transition-[width] duration-75 ${
-                      hud.nosActive
-                        ? 'bg-cyan-300 shadow-[0_0_8px_#67e8f9]'
-                        : 'bg-sky-500'
+        {/* Stage 4: Post-Race Results Modal */}
+        {summary && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-[2px]">
+            <div className="pixel-panel max-h-[92%] w-full max-w-lg space-y-3 overflow-y-auto border-amber-400/80 p-4 sm:p-5">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                <div>
+                  <div className="text-[10px] tracking-widest text-slate-400">
+                    {summary.distanceLabelTr} • {summary.conditionLabelTr}
+                  </div>
+                  <h2
+                    className={`mt-1 font-pixel text-lg sm:text-xl ${
+                      summary.won ? 'text-emerald-400' : 'text-rose-400'
                     }`}
-                    style={{ width: `${nosPct}%` }}
-                  />
+                  >
+                    {summary.won ? 'KAZANDIN!' : 'KAYBETTİN'}
+                  </h2>
+                  <div className="mt-0.5 text-[11px] text-slate-400">
+                    Rakip: {summary.rivalName} ({summary.rivalClassLabel})
+                  </div>
                 </div>
-                <div className="text-[9px] text-slate-400">
-                  +{playerPerf.nosBonusHp} BG
+                <div className="pixel-inset border-emerald-500/50 px-3 py-1.5 text-right">
+                  <div className="text-[10px] text-slate-400">ÖDÜL</div>
+                  <div className="font-pixel text-sm text-emerald-400 sm:text-base">
+                    +{summary.rewardCash.toLocaleString('tr-TR')} $
+                  </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={hud.nosRemainingSec <= 0 || hud.phase !== 'racing'}
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  setNosPointer(true);
-                }}
-                onPointerUp={() => setNosPointer(false)}
-                onPointerCancel={() => setNosPointer(false)}
-                className={`pixel-btn flex h-14 w-16 select-none flex-col items-center justify-center ${
-                  hud.nosRemainingSec <= 0
-                    ? 'cursor-not-allowed border-slate-700 bg-slate-900 text-slate-500'
-                    : nosPressed || hud.nosActive
-                      ? 'border-cyan-200 bg-cyan-500/60 text-white shadow-[0_0_14px_#38bdf8]'
-                      : 'border-cyan-400 bg-blue-950/80 text-cyan-200 hover:bg-blue-900'
-                }`}
-              >
-                <span className="font-pixel text-xs">NOS</span>
-                <span className="text-[8px] text-cyan-100/80">[BOŞLUK]</span>
-              </button>
-            </div>
-          )}
-        </div>
+              {summary.bossQuoteTr && (
+                <div className="pixel-inset border-amber-500/40 px-3 py-2 text-xs italic text-slate-200">
+                  {summary.bossQuoteTr}
+                </div>
+              )}
 
-        {/* RIGHT CONTROLS: VİTES + & GAZ */}
-        <div className="grid grid-cols-2 gap-2 md:col-span-3">
-          <button
-            type="button"
-            onClick={() => handleShift(1)}
-            className={`pixel-btn flex h-20 select-none flex-col items-center justify-center gap-1 ${
-              shiftLightMode === 'red'
-                ? 'border-rose-400 bg-rose-900/40 text-rose-100'
-                : shiftLightMode === 'green'
-                  ? 'border-emerald-400 bg-emerald-900/40 text-emerald-100'
-                  : 'bg-[#141c2b] text-slate-100 hover:border-amber-400 hover:text-amber-200'
-            }`}
-          >
-            <span className="font-pixel text-sm">VİTES +</span>
-            <span className="text-[10px] text-slate-400">[E / →]</span>
-          </button>
+              {summary.tournamentChampion && (
+                <div className="border-2 border-amber-400 bg-amber-950/60 px-3 py-2 text-center">
+                  <div className="font-pixel text-xs text-amber-300 sm:text-sm">
+                    ★ TURNUVA ŞAMPİYONU! (3/3 TUR KAZANILDI) ★
+                  </div>
+                  <div className="mt-1 text-xs text-white">
+                    3.5x Büyük Şampiyon Ödülü (
+                    <strong>+{summary.rewardCash.toLocaleString('tr-TR')} $</strong>)
+                    hesabına yatırıldı!
+                  </div>
+                </div>
+              )}
 
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setGasPointer(true);
-            }}
-            onPointerUp={() => setGasPointer(false)}
-            onPointerCancel={() => setGasPointer(false)}
-            className={`pixel-btn flex h-20 select-none flex-col items-center justify-center gap-1 ${
-              throttlePressed
-                ? 'border-emerald-400 bg-emerald-600/45 text-white shadow-[inset_0_0_16px_rgba(16,185,129,0.5)]'
-                : 'bg-[#12211c] text-emerald-200 hover:border-emerald-400/70'
-            }`}
-          >
-            <span className="font-pixel text-sm">GAZ</span>
-            <span className="text-[10px] text-slate-400">[W / ↑]</span>
-          </button>
-        </div>
-      </section>
-    </div>
-  );
-}
+              {summary.tournamentRound && !summary.won && (
+                <div className="border border-rose-500/70 bg-rose-950/50 px-3 py-2 text-center font-pixel text-xs text-rose-200">
+                  {TOURNAMENT_ROUNDS[summary.tournamentRound - 1].nameTr.toUpperCase()}{' '}
+                  TURUNDA ELENDİN!
+                </div>
+              )}
 
-interface TurboBoostGaugeProps {
-  boostPsi: number;
-  maxBoostPsi: number;
-}
+              {summary.pinkSlipNewlyUnlocked && summary.pinkSlipCar && (
+                <div className="border-2 border-fuchsia-400 bg-fuchsia-950/60 px-3 py-2 text-center">
+                  <div className="font-pixel text-xs text-fuchsia-200">
+                    ★ PEMBE KAĞIT KAZANILDI! ★
+                  </div>
+                  <div className="mt-1 text-xs text-white">
+                    <strong>{summary.pinkSlipCar.name}</strong> kalıcı olarak garajına
+                    eklendi!
+                  </div>
+                </div>
+              )}
 
-function TurboBoostGauge({ boostPsi, maxBoostPsi }: TurboBoostGaugeProps) {
-  const pct = Math.max(0, Math.min(100, (boostPsi / Math.max(1, maxBoostPsi)) * 100));
-  const nearPeak = pct >= 82;
+              <div className="pixel-inset overflow-hidden text-xs">
+                <div className="grid grid-cols-3 border-b border-slate-800 bg-slate-900/90 px-3 py-1.5 font-pixel text-[11px] text-slate-400">
+                  <span>TELEMETRİ</span>
+                  <span className="text-right text-amber-300">SEN</span>
+                  <span className="text-right text-sky-300">RAKİP</span>
+                </div>
+                <div className="divide-y divide-slate-800/80 px-3 font-mono">
+                  <div className="grid grid-cols-3 py-1.5">
+                    <span className="text-slate-300">
+                      Bitiş Süresi ({summary.distanceM}m)
+                    </span>
+                    <span className="text-right font-bold text-white">
+                      {summary.playerEtSec.toFixed(2)} sn
+                    </span>
+                    <span className="text-right text-slate-300">
+                      {summary.rivalEtSec.toFixed(2)} sn
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 py-1.5">
+                    <span className="text-slate-300">Tepki Süresi</span>
+                    <span className="text-right font-bold text-emerald-300">
+                      {summary.playerReactionSec.toFixed(3)} sn
+                    </span>
+                    <span className="text-right text-slate-300">
+                      {summary.rivalReactionSec.toFixed(3)} sn
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 py-1.5">
+                    <span className="text-slate-300">Bitiş Hızı</span>
+                    <span className="text-right font-bold text-amber-300">
+                      {Math.round(summary.playerTrapSpeedKmh)} km/s
+                    </span>
+                    <span className="text-right text-slate-300">
+                      {Math.round(summary.rivalTrapSpeedKmh)} km/s
+                    </span>
+                  </div>
+                </div>
+              </div>
 
-  return (
-    <div className="pixel-inset flex h-[108px] w-[72px] flex-col items-center justify-between border-sky-500/40 px-2 py-2">
-      <div className="font-pixel text-[9px] text-sky-300">TURBO</div>
-      <div className="relative h-12 w-5 overflow-hidden border border-slate-700 bg-slate-950">
-        <div
-          className={`absolute right-0 bottom-0 left-0 transition-[height] duration-75 ${
-            nearPeak
-              ? 'bg-gradient-to-t from-sky-500 via-cyan-300 to-amber-300'
-              : 'bg-gradient-to-t from-blue-600 to-sky-400'
-          }`}
-          style={{ height: `${pct}%` }}
-        />
-      </div>
-      <div className="text-center leading-none">
-        <div className="font-mono text-xs font-bold text-white">
-          {boostPsi.toFixed(1)}
-        </div>
-        <div className="text-[8px] text-slate-400">PSI</div>
-      </div>
-    </div>
-  );
-}
-
-interface RpmTachometerProps {
-  rpm: number;
-  redlineRpm: number;
-  maxScaleRpm: number;
-  shiftLightMode: 'off' | 'green' | 'red';
-}
-
-function RpmTachometer({
-  rpm,
-  redlineRpm,
-  maxScaleRpm,
-  shiftLightMode,
-}: RpmTachometerProps) {
-  const clampedRpm = Math.max(0, Math.min(maxScaleRpm, rpm));
-  const startAngleDeg = -135;
-  const totalSweepDeg = 270;
-  const needleAngleDeg = startAngleDeg + (clampedRpm / maxScaleRpm) * totalSweepDeg;
-  const redlineStartDeg = startAngleDeg + (redlineRpm / maxScaleRpm) * totalSweepDeg;
-
-  const cx = 68;
-  const cy = 62;
-  const radius = 50;
-
-  const polarToCartesian = (deg: number, r: number) => {
-    const rad = ((deg - 90) * Math.PI) / 180;
-    return {
-      x: cx + r * Math.cos(rad),
-      y: cy + r * Math.sin(rad),
-    };
-  };
-
-  const describeArc = (a0: number, a1: number, r: number) => {
-    const start = polarToCartesian(a0, r);
-    const end = polarToCartesian(a1, r);
-    const largeArc = a1 - a0 > 180 ? 1 : 0;
-    return `M ${start.x.toFixed(1)} ${start.y.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${end.x.toFixed(1)} ${end.y.toFixed(1)}`;
-  };
-
-  const maxTick = Math.round(maxScaleRpm / 1000);
-  const ticks = Array.from({ length: maxTick + 1 }, (_, i) => i);
-
-  return (
-    <div className="pixel-inset relative flex items-center gap-2.5 px-2.5 py-1.5">
-      <div className="relative h-[104px] w-[132px]">
-        <svg viewBox="0 0 136 112" className="h-full w-full">
-          <path
-            d={describeArc(startAngleDeg, startAngleDeg + totalSweepDeg, radius)}
-            fill="none"
-            stroke="#1e293b"
-            strokeWidth="7"
-          />
-          <path
-            d={describeArc(redlineStartDeg, startAngleDeg + totalSweepDeg, radius)}
-            fill="none"
-            stroke="#ef4444"
-            strokeWidth="7"
-          />
-          {ticks.map((t) => {
-            const deg = startAngleDeg + (t / maxTick) * totalSweepDeg;
-            const pOuter = polarToCartesian(deg, radius + 3);
-            const pInner = polarToCartesian(deg, radius - 6);
-            const pLabel = polarToCartesian(deg, radius - 14);
-            const isRed = t * 1000 >= redlineRpm;
-            return (
-              <g key={t}>
-                <line
-                  x1={pOuter.x}
-                  y1={pOuter.y}
-                  x2={pInner.x}
-                  y2={pInner.y}
-                  stroke={isRed ? '#f87171' : '#94a3b8'}
-                  strokeWidth="2"
-                />
-                <text
-                  x={pLabel.x}
-                  y={pLabel.y + 3}
-                  textAnchor="middle"
-                  fontSize="8"
-                  fontFamily="monospace"
-                  fontWeight="bold"
-                  fill={isRed ? '#fca5a5' : '#cbd5e1'}
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={onReturnGarage}
+                  className="pixel-btn bg-[#182032] px-4 py-2 font-pixel text-xs text-slate-200 hover:border-slate-400"
                 >
-                  {t}
-                </text>
-              </g>
-            );
-          })}
-
-          <g transform={`rotate(${needleAngleDeg} ${cx} ${cy})`}>
-            <polygon
-              points={`${cx - 2.5},${cy + 8} ${cx + 2.5},${cy + 8} ${cx},${cy - 44}`}
-              fill="#f59e0b"
-            />
-            <circle cx={cx} cy={cy} r="5" fill="#e2e8f0" stroke="#0f172a" strokeWidth="2" />
-          </g>
-
-          <text
-            x={cx}
-            y={cy + 27}
-            textAnchor="middle"
-            fontSize="11"
-            fontFamily="monospace"
-            fontWeight="bold"
-            fill="#f8fafc"
-          >
-            {Math.round(clampedRpm)}
-          </text>
-          <text
-            x={cx}
-            y={cy + 37}
-            textAnchor="middle"
-            fontSize="7"
-            fontFamily="monospace"
-            fill="#94a3b8"
-          >
-            DEVİR (RPM)
-          </text>
-        </svg>
-      </div>
-
-      {/* Dedicated VİTES IŞIĞI (Shift Light) */}
-      <div className="flex flex-col items-center gap-1.5 pr-1">
-        <div
-          className={`h-7 w-7 border-2 ${
-            shiftLightMode === 'red'
-              ? 'animate-pulse border-rose-200 bg-rose-500 shadow-[0_0_16px_#ef4444]'
-              : shiftLightMode === 'green'
-                ? 'border-emerald-200 bg-emerald-400 shadow-[0_0_14px_#34d399]'
-                : 'border-slate-700 bg-slate-900'
-          }`}
-        />
-        <span className="font-pixel text-center text-[9px] leading-tight text-slate-300">
-          VİTES
-          <br />
-          IŞIĞI
-        </span>
-      </div>
+                  GARAJA DÖN
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRestartRace}
+                  className="pixel-btn border-amber-400 bg-amber-500 px-4 py-2 font-pixel text-xs font-bold text-slate-950 hover:bg-amber-400"
+                >
+                  {summary.tournamentRound
+                    ? summary.won
+                      ? TOURNAMENT_ROUNDS[summary.tournamentRound - 1].nextButtonTr
+                      : 'YENİ TURNUVA BAŞLAT'
+                    : 'TEKRAR YARIŞ'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 }
