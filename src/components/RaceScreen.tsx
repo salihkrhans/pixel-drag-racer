@@ -23,6 +23,12 @@ import {
 } from '../engine/PerformanceCalculator';
 import { DragStripRenderer } from '../graphics/DragStripRenderer';
 import { useIsTouchDevice } from '../hooks/useIsTouchDevice';
+import { LanLobbyModal } from './LanLobbyModal';
+import { LanRoomClient, type LanSessionSnapshot } from '../network/LanRoomClient';
+import {
+  extractTelemetrySnapshot,
+  type LanTelemetrySnapshot,
+} from '../network/lanProtocol';
 import type {
   Car,
   CareerBoss,
@@ -37,6 +43,7 @@ import type {
 } from '../types/game';
 
 interface RaceScreenProps {
+  playerName: string;
   car: Car;
   garageCars: Car[];
   defeatedBossIds: string[];
@@ -105,6 +112,7 @@ const TOURNAMENT_ROUNDS: Array<{
 ];
 
 export function RaceScreen({
+  playerName,
   car,
   garageCars,
   defeatedBossIds,
@@ -115,10 +123,28 @@ export function RaceScreen({
   const isTouchDevice = useIsTouchDevice();
   const [raceRunId, setRaceRunId] = useState(0);
   const [setupDrawerOpen, setSetupDrawerOpen] = useState(false);
+  const [lanModalOpen, setLanModalOpen] = useState(false);
+  const [lanRematchVoted, setLanRematchVoted] = useState(false);
   const [summary, setSummary] = useState<RaceSummaryResult | null>(null);
   const [throttlePressed, setThrottlePressed] = useState(false);
   const [brakePressed, setBrakePressed] = useState(false);
   const [nosPressed, setNosPressed] = useState(false);
+
+  const lanClient = useMemo(() => new LanRoomClient(), []);
+  const [lanSession, setLanSession] = useState<LanSessionSnapshot>(() =>
+    lanClient.getSnapshot()
+  );
+  const lanSessionRef = useRef(lanSession);
+  lanSessionRef.current = lanSession;
+  const remoteTelemetryRef = useRef<LanTelemetrySnapshot | null>(null);
+
+  useEffect(() => {
+    const unsub = lanClient.subscribe(setLanSession);
+    return () => {
+      unsub();
+      lanClient.disconnect();
+    };
+  }, [lanClient]);
 
   // Phase 4 & 6: Race Mode, Multi-Distance, Track Condition, Boss & 3-Round Tournament
   const [raceMode, setRaceMode] = useState<RaceModeId>('quick');
@@ -146,6 +172,19 @@ export function RaceScreen({
   const tournamentChampionPrize = Math.round(baseTierRewards.winCash * 3.5);
 
   const { rivalCar, rivalPerf, rivalClassLabel, activeRewards } = useMemo(() => {
+    if (raceMode === 'lan' && lanSession.opponent) {
+      const oppPerf = computeCarPerformance(lanSession.opponent.car);
+      return {
+        rivalCar: lanSession.opponent.car,
+        rivalPerf: oppPerf,
+        rivalClassLabel: `${oppPerf.performanceClass} ${oppPerf.performanceRating}`,
+        activeRewards: {
+          winCash: Math.round(baseTierRewards.winCash * distanceOpt.rewardMultiplier),
+          lossCash: Math.round(baseTierRewards.lossCash * distanceOpt.rewardMultiplier),
+        },
+      };
+    }
+
     if (raceMode === 'boss') {
       const bPerf = computeCarPerformance(selectedBoss.car);
       return {
@@ -211,6 +250,7 @@ export function RaceScreen({
     currentTournamentInfo.driverNameTr,
     distanceOpt.rewardMultiplier,
     raceRunId,
+    lanSession.opponent,
   ]);
 
   // Refs synced for the decoupled 60 FPS GameLoop
@@ -350,6 +390,16 @@ export function RaceScreen({
     const sim = simRef.current;
     if (sim.phase !== 'burnout') return;
 
+    if (raceModeRef.current === 'lan') {
+      const sess = lanSessionRef.current;
+      if (!sess.roomCode || !sess.opponent) {
+        setLanModalOpen(true);
+        return;
+      }
+      lanClient.sendReadyStage(!sess.selfReady, sim.playerState.tireTempC);
+      return;
+    }
+
     const preservedPlayerTemp = sim.playerState.tireTempC;
     const preservedRivalTemp = Math.max(88, Math.min(98, sim.rivalState.tireTempC));
 
@@ -374,6 +424,11 @@ export function RaceScreen({
   }, [ensureAudioStarted]);
 
   const handleRestartRace = useCallback(() => {
+    if (raceMode === 'lan') {
+      setLanRematchVoted(true);
+      lanClient.sendRematchVote();
+      return;
+    }
     if (raceMode === 'tournament' && summary) {
       if (summary.won && tournamentRound < 3) {
         setTournamentRound((prev) => (prev + 1) as 1 | 2 | 3);
@@ -383,7 +438,101 @@ export function RaceScreen({
     }
     setSummary(null);
     setRaceRunId((prev) => prev + 1);
-  }, [raceMode, summary, tournamentRound]);
+  }, [lanClient, raceMode, summary, tournamentRound]);
+
+  // Sync guest race config & active car with LAN room
+  useEffect(() => {
+    if (raceMode !== 'lan' || !lanSession.roomCode) return;
+    if (lanSession.slot === 'guest') {
+      setDistanceId(lanSession.config.distanceId);
+      setConditionId(lanSession.config.conditionId);
+    }
+  }, [raceMode, lanSession.roomCode, lanSession.slot, lanSession.config]);
+
+  useEffect(() => {
+    if (raceMode === 'lan' && lanSession.roomCode) {
+      lanClient.updateCar(car);
+    }
+  }, [car, lanClient, raceMode, lanSession.roomCode]);
+
+  // Register LAN room event handlers for synchronized countdown, telemetry, and results
+  useEffect(() => {
+    lanClient.setEventHandlers({
+      onCountdownStart: () => {
+        const sim = simRef.current;
+        const preservedPlayerTemp = sim.playerState.tireTempC;
+        const preservedRivalTemp = lanSessionRef.current.opponentTireTempC || 88;
+        remoteTelemetryRef.current = null;
+        sim.phase = 'staging';
+        sim.treeState = 'staged';
+        sim.stagingTimerSec = 0;
+        sim.raceElapsedFromGreenSec = 0;
+        sim.finishWaitSec = 0;
+        sim.rewardDispatched = false;
+        sim.playerState = createInitialVehicleState(
+          playerCarRef.current,
+          playerPerfRef.current,
+          preservedPlayerTemp,
+          1
+        );
+        sim.rivalState = createInitialVehicleState(
+          rivalCarRef.current,
+          rivalPerfRef.current,
+          preservedRivalTemp,
+          1
+        );
+        sim.renderer?.resetEffects();
+        soundEngine.playTreeBeep('amber');
+      },
+      onOpponentTelemetry: (remote) => {
+        remoteTelemetryRef.current = remote;
+      },
+      onOpponentFalseStart: () => {
+        // Server immediately emits race_result
+      },
+      onRaceResult: ({ winnerSlot, hostResult, guestResult }) => {
+        const sim = simRef.current;
+        sim.phase = 'finished';
+        soundEngine.stopEngine();
+        if (sim.rewardDispatched) return;
+        sim.rewardDispatched = true;
+
+        const sess = lanSessionRef.current;
+        const isHost = sess.slot === 'host';
+        const selfRes = isHost ? hostResult : guestResult;
+        const oppRes = isHost ? guestResult : hostResult;
+        const won = winnerSlot === sess.slot;
+        const rewardCash = won
+          ? rewardsRef.current.winCash
+          : rewardsRef.current.lossCash;
+
+        const result: RaceSummaryResult = {
+          won,
+          rewardCash,
+          distanceM: distanceOptRef.current.meters,
+          distanceLabelTr: distanceOptRef.current.labelTr,
+          conditionLabelTr: conditionOptRef.current.labelTr,
+          playerEtSec: selfRes.falseStart ? 0 : selfRes.finishTimeSec,
+          playerReactionSec: selfRes.falseStart ? 0 : selfRes.reactionTimeSec,
+          playerTrapSpeedKmh: selfRes.falseStart ? 0 : selfRes.trapSpeedKmh,
+          rivalName: `${oppRes.name} (${rivalCarRef.current.name})`,
+          rivalClassLabel: rivalClassLabelRef.current,
+          rivalEtSec: oppRes.falseStart ? 0 : oppRes.finishTimeSec,
+          rivalReactionSec: oppRes.falseStart ? 0 : oppRes.reactionTimeSec,
+          rivalTrapSpeedKmh: oppRes.falseStart ? 0 : oppRes.trapSpeedKmh,
+        };
+        setLanRematchVoted(false);
+        setSummary(result);
+        onRaceCompleteRef.current(result);
+      },
+      onRematchStart: () => {
+        remoteTelemetryRef.current = null;
+        setLanRematchVoted(false);
+        setSummary(null);
+        setRaceRunId((prev) => prev + 1);
+      },
+    });
+  }, [lanClient]);
 
   const handleSelectBoss = (boss: CareerBoss) => {
     if (hud.phase !== 'burnout') return;
@@ -509,6 +658,7 @@ export function RaceScreen({
     simRef.current.renderer = renderer;
 
     let hudSyncAccumSec = 0;
+    let netSyncAccumSec = 0;
 
     const loop = new GameLoop({
       onUpdate: (dt) => {
@@ -581,6 +731,9 @@ export function RaceScreen({
           sim.phase = 'false_start';
           sim.treeState = 'foul';
           soundEngine.playTreeBeep('foul');
+          if (raceModeRef.current === 'lan') {
+            lanClient.sendFalseStart();
+          }
         }
 
         if (playerEvents.spawnTireSmoke > 0.05) {
@@ -592,34 +745,85 @@ export function RaceScreen({
           );
         }
 
-        // 3. Step Rival physics (Quick Race tier-matched OR Career Boss)
-        const rivalInput = computeAiRivalInput(
-          rCar,
-          rPerf,
-          sim.rivalState,
-          sim.rivalDriver,
-          sim.phase,
-          sim.raceElapsedFromGreenSec
-        );
-        const rivalEvents = stepVehiclePhysics(
-          rCar,
-          sim.rivalState,
-          rivalInput,
-          dt,
-          stepCtx,
-          rPerf
-        );
+        // 3. Step Rival physics (LAN remote snapshot OR AI driver)
+        if (raceModeRef.current === 'lan') {
+          const remote = remoteTelemetryRef.current;
+          if (remote) {
+            const prevBackfire = sim.rivalState.backfireTimerSec;
+            const prevDist = sim.rivalState.distanceM;
+            const extrapolatedDist =
+              sim.phase === 'racing' && !remote.finished
+                ? Math.max(prevDist, remote.distanceM) + remote.speedMs * dt * 0.25
+                : remote.distanceM;
 
-        if (rivalEvents.spawnTireSmoke > 0.05) {
-          renderer.spawnTireSmoke(
+            sim.rivalState.distanceM = Math.min(distOpt.meters, extrapolatedDist);
+            sim.rivalState.speedMs = remote.speedMs;
+            sim.rivalState.rpm = remote.rpm;
+            sim.rivalState.gear = remote.gear;
+            sim.rivalState.tireTempC = remote.tireTempC;
+            sim.rivalState.wheelSlip = remote.wheelSlip;
+            sim.rivalState.wheelAngleRad +=
+              (remote.speedMs / Math.max(0.2, rCar.wheelRadiusM)) * dt +
+              remote.wheelSlip * 0.35;
+            sim.rivalState.shiftTimerSec = remote.shiftTimerSec;
+            sim.rivalState.revLimiterActive = remote.revLimiterActive;
+            sim.rivalState.backfireTimerSec = remote.backfireTimerSec;
+            sim.rivalState.boostPsi = remote.boostPsi;
+            sim.rivalState.nosRemainingSec = remote.nosRemainingSec;
+            sim.rivalState.nosMaxSec = remote.nosMaxSec;
+            sim.rivalState.nosActive = remote.nosActive;
+            sim.rivalState.hasLaunched = remote.hasLaunched;
+            sim.rivalState.reactionTimeSec = remote.reactionTimeSec;
+            sim.rivalState.finished = remote.finished;
+            sim.rivalState.finishTimeSec = remote.finishTimeSec;
+            sim.rivalState.trapSpeedKmh = remote.trapSpeedKmh;
+
+            if (remote.wheelSlip > 0.15) {
+              renderer.spawnTireSmoke(rCar, sim.rivalState, 'rival', remote.wheelSlip);
+            }
+            if (remote.backfireTimerSec > 0.18 && prevBackfire <= 0.05) {
+              renderer.spawnExhaustFlame(rCar, sim.rivalState, 'rival');
+            }
+          }
+
+          // Stream local telemetry at 25 Hz during LAN match
+          netSyncAccumSec += dt;
+          if (netSyncAccumSec >= 0.04) {
+            netSyncAccumSec = 0;
+            const sess = lanSessionRef.current;
+            if (sess.roomCode && sess.opponent) {
+              lanClient.sendTelemetry(extractTelemetrySnapshot(sim.playerState));
+            }
+          }
+        } else {
+          const rivalInput = computeAiRivalInput(
+            rCar,
+            rPerf,
+            sim.rivalState,
+            sim.rivalDriver,
+            sim.phase,
+            sim.raceElapsedFromGreenSec
+          );
+          const rivalEvents = stepVehiclePhysics(
             rCar,
             sim.rivalState,
-            'rival',
-            rivalEvents.spawnTireSmoke
+            rivalInput,
+            dt,
+            stepCtx,
+            rPerf
           );
-        }
-        if (rivalEvents.triggeredBackfire) {
-          renderer.spawnExhaustFlame(rCar, sim.rivalState, 'rival');
+
+          if (rivalEvents.spawnTireSmoke > 0.05) {
+            renderer.spawnTireSmoke(
+              rCar,
+              sim.rivalState,
+              'rival',
+              rivalEvents.spawnTireSmoke
+            );
+          }
+          if (rivalEvents.triggeredBackfire) {
+            renderer.spawnExhaustFlame(rCar, sim.rivalState, 'rival');
+          }
         }
 
         // 4. Spawn wet-track water spray behind tires in Rainy Night
@@ -648,84 +852,97 @@ export function RaceScreen({
 
         // 7. Check completion
         if (sim.phase === 'racing') {
-          const bothFinished = sim.playerState.finished && sim.rivalState.finished;
-          const oneFinished = sim.playerState.finished || sim.rivalState.finished;
-          if (oneFinished) {
-            sim.finishWaitSec += dt;
-          }
-
-          if (bothFinished || sim.finishWaitSec >= 5.5) {
-            sim.phase = 'finished';
-            soundEngine.stopEngine();
-
-            if (!sim.rewardDispatched) {
-              sim.rewardDispatched = true;
-
-              const pRt = sim.playerState.reactionTimeSec ?? 0.5;
+          if (raceModeRef.current === 'lan') {
+            if (playerEvents.justCrossedFinish && !sim.rewardDispatched) {
+              const pRt = sim.playerState.reactionTimeSec ?? 0.3;
               const pEt =
                 sim.playerState.finishTimeSec ??
-                Math.max(8, sim.raceElapsedFromGreenSec - pRt);
+                Math.max(5, sim.raceElapsedFromGreenSec - pRt);
               const pTrap =
                 sim.playerState.trapSpeedKmh ?? sim.playerState.speedMs * 3.6;
+              lanClient.sendFinishRun(pRt, pEt, pTrap);
+              lanClient.sendTelemetry(extractTelemetrySnapshot(sim.playerState));
+            }
+          } else {
+            const bothFinished = sim.playerState.finished && sim.rivalState.finished;
+            const oneFinished = sim.playerState.finished || sim.rivalState.finished;
+            if (oneFinished) {
+              sim.finishWaitSec += dt;
+            }
 
-              const rRt =
-                sim.rivalState.reactionTimeSec ?? sim.rivalDriver.reactionTimeSec;
-              const rEt =
-                sim.rivalState.finishTimeSec ??
-                Math.max(8, sim.raceElapsedFromGreenSec - rRt);
-              const rTrap =
-                sim.rivalState.trapSpeedKmh ?? sim.rivalState.speedMs * 3.6;
+            if (bothFinished || sim.finishWaitSec >= 5.5) {
+              sim.phase = 'finished';
+              soundEngine.stopEngine();
 
-              const playerTotal = pRt + pEt;
-              const rivalTotal = rRt + rEt;
-              const won =
-                sim.playerState.finished &&
-                (!sim.rivalState.finished || playerTotal <= rivalTotal);
-              const rewardCash = won
-                ? rewardsRef.current.winCash
-                : rewardsRef.current.lossCash;
+              if (!sim.rewardDispatched) {
+                sim.rewardDispatched = true;
 
-              const isBoss = raceModeRef.current === 'boss';
-              const isTournament = raceModeRef.current === 'tournament';
-              const tRound = tournamentRoundRef.current;
-              const boss = selectedBossRef.current;
-              const alreadyOwnedPinkSlip =
-                isBoss &&
-                boss.hasPinkSlip &&
-                garageCarsRef.current.some((g) => g.id === boss.car.id);
-              const unlockPinkSlip =
-                isBoss && won && boss.hasPinkSlip && !alreadyOwnedPinkSlip;
+                const pRt = sim.playerState.reactionTimeSec ?? 0.5;
+                const pEt =
+                  sim.playerState.finishTimeSec ??
+                  Math.max(8, sim.raceElapsedFromGreenSec - pRt);
+                const pTrap =
+                  sim.playerState.trapSpeedKmh ?? sim.playerState.speedMs * 3.6;
 
-              const result: RaceSummaryResult = {
-                won,
-                rewardCash,
-                distanceM: distOpt.meters,
-                distanceLabelTr: distOpt.labelTr,
-                conditionLabelTr: condOpt.labelTr,
-                playerEtSec: pEt,
-                playerReactionSec: pRt,
-                playerTrapSpeedKmh: pTrap,
-                rivalName: isBoss
-                  ? `${boss.driverNameTr} (${boss.carNameTr})`
-                  : rCar.name,
-                rivalClassLabel: rivalClassLabelRef.current,
-                rivalEtSec: rEt,
-                rivalReactionSec: rRt,
-                rivalTrapSpeedKmh: rTrap,
-                bossId: isBoss ? boss.id : undefined,
-                bossQuoteTr: isBoss
-                  ? won
-                    ? boss.defeatQuoteTr
-                    : boss.victoryQuoteTr
-                  : undefined,
-                pinkSlipCar: unlockPinkSlip ? cloneCarForGarage(boss.car) : undefined,
-                pinkSlipNewlyUnlocked: unlockPinkSlip,
-                tournamentRound: isTournament ? tRound : undefined,
-                tournamentChampion: isTournament && won && tRound === 3,
-              };
+                const rRt =
+                  sim.rivalState.reactionTimeSec ?? sim.rivalDriver.reactionTimeSec;
+                const rEt =
+                  sim.rivalState.finishTimeSec ??
+                  Math.max(8, sim.raceElapsedFromGreenSec - rRt);
+                const rTrap =
+                  sim.rivalState.trapSpeedKmh ?? sim.rivalState.speedMs * 3.6;
 
-              setSummary(result);
-              onRaceCompleteRef.current(result);
+                const playerTotal = pRt + pEt;
+                const rivalTotal = rRt + rEt;
+                const won =
+                  sim.playerState.finished &&
+                  (!sim.rivalState.finished || playerTotal <= rivalTotal);
+                const rewardCash = won
+                  ? rewardsRef.current.winCash
+                  : rewardsRef.current.lossCash;
+
+                const isBoss = raceModeRef.current === 'boss';
+                const isTournament = raceModeRef.current === 'tournament';
+                const tRound = tournamentRoundRef.current;
+                const boss = selectedBossRef.current;
+                const alreadyOwnedPinkSlip =
+                  isBoss &&
+                  boss.hasPinkSlip &&
+                  garageCarsRef.current.some((g) => g.id === boss.car.id);
+                const unlockPinkSlip =
+                  isBoss && won && boss.hasPinkSlip && !alreadyOwnedPinkSlip;
+
+                const result: RaceSummaryResult = {
+                  won,
+                  rewardCash,
+                  distanceM: distOpt.meters,
+                  distanceLabelTr: distOpt.labelTr,
+                  conditionLabelTr: condOpt.labelTr,
+                  playerEtSec: pEt,
+                  playerReactionSec: pRt,
+                  playerTrapSpeedKmh: pTrap,
+                  rivalName: isBoss
+                    ? `${boss.driverNameTr} (${boss.carNameTr})`
+                    : rCar.name,
+                  rivalClassLabel: rivalClassLabelRef.current,
+                  rivalEtSec: rEt,
+                  rivalReactionSec: rRt,
+                  rivalTrapSpeedKmh: rTrap,
+                  bossId: isBoss ? boss.id : undefined,
+                  bossQuoteTr: isBoss
+                    ? won
+                      ? boss.defeatQuoteTr
+                      : boss.victoryQuoteTr
+                    : undefined,
+                  pinkSlipCar: unlockPinkSlip ? cloneCarForGarage(boss.car) : undefined,
+                  pinkSlipNewlyUnlocked: unlockPinkSlip,
+                  tournamentRound: isTournament ? tRound : undefined,
+                  tournamentChampion: isTournament && won && tRound === 3,
+                };
+
+                setSummary(result);
+                onRaceCompleteRef.current(result);
+              }
             }
           }
         }
@@ -898,7 +1115,40 @@ export function RaceScreen({
                 >
                   TURNUVA ({tournamentRound}/3)
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRaceMode('lan');
+                    setSetupDrawerOpen(false);
+                    if (!lanSession.roomCode || !lanSession.opponent) {
+                      setLanModalOpen(true);
+                    }
+                  }}
+                  className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
+                    raceMode === 'lan'
+                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                      : 'bg-[#121824] text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  LAN / HOTSPOT
+                </button>
               </div>
+
+              {raceMode === 'lan' && (
+                <button
+                  type="button"
+                  onClick={() => setLanModalOpen(true)}
+                  className={`pixel-btn shrink-0 px-2 py-1 font-pixel text-[10px] ${
+                    lanSession.roomCode && lanSession.opponent
+                      ? 'border-emerald-400/70 bg-emerald-950/50 text-emerald-200'
+                      : 'border-cyan-400/70 bg-cyan-950/50 text-cyan-200'
+                  }`}
+                >
+                  {lanSession.roomCode
+                    ? `ODA: ${lanSession.roomCode}${lanSession.rttMs !== null ? ` • ${lanSession.rttMs}ms` : ''}`
+                    : 'LAN LOBİ AÇ'}
+                </button>
+              )}
 
               {(raceMode === 'boss' || raceMode === 'tournament') && (
                 <button
@@ -917,43 +1167,69 @@ export function RaceScreen({
               <div className="mx-0.5 h-4 w-px shrink-0 bg-slate-800" />
 
               <div className="flex shrink-0 items-center gap-1">
-                {RACE_DISTANCE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setDistanceId(opt.id)}
-                    className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
-                      distanceId === opt.id
-                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                        : 'bg-[#121824] text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {opt.labelTr}
-                  </button>
-                ))}
+                {RACE_DISTANCE_OPTIONS.map((opt) => {
+                  const lockedByLanGuest =
+                    raceMode === 'lan' && lanSession.roomCode !== null && lanSession.slot === 'guest';
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={lockedByLanGuest}
+                      onClick={() => {
+                        setDistanceId(opt.id);
+                        if (raceMode === 'lan' && lanSession.slot === 'host') {
+                          lanClient.updateConfig({
+                            distanceId: opt.id,
+                            conditionId,
+                          });
+                        }
+                      }}
+                      className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
+                        distanceId === opt.id
+                          ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                          : 'bg-[#121824] text-slate-400 hover:text-slate-200'
+                      } ${lockedByLanGuest ? 'cursor-not-allowed opacity-60' : ''}`}
+                    >
+                      {opt.labelTr}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="mx-0.5 h-4 w-px shrink-0 bg-slate-800" />
 
               <div className="flex shrink-0 items-center gap-1">
-                {TRACK_CONDITION_OPTIONS.map((cond) => (
-                  <button
-                    key={cond.id}
-                    type="button"
-                    onClick={() => setConditionId(cond.id)}
-                    className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
-                      conditionId === cond.id
-                        ? cond.isRain
-                          ? 'border-cyan-400 bg-cyan-950/70 text-cyan-200'
-                          : cond.isNight
-                            ? 'border-indigo-400 bg-indigo-950/70 text-indigo-200'
-                            : 'border-amber-400 bg-amber-950/50 text-amber-200'
-                        : 'bg-[#121824] text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {cond.labelTr}
-                  </button>
-                ))}
+                {TRACK_CONDITION_OPTIONS.map((cond) => {
+                  const lockedByLanGuest =
+                    raceMode === 'lan' && lanSession.roomCode !== null && lanSession.slot === 'guest';
+                  return (
+                    <button
+                      key={cond.id}
+                      type="button"
+                      disabled={lockedByLanGuest}
+                      onClick={() => {
+                        setConditionId(cond.id);
+                        if (raceMode === 'lan' && lanSession.slot === 'host') {
+                          lanClient.updateConfig({
+                            distanceId,
+                            conditionId: cond.id,
+                          });
+                        }
+                      }}
+                      className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
+                        conditionId === cond.id
+                          ? cond.isRain
+                            ? 'border-cyan-400 bg-cyan-950/70 text-cyan-200'
+                            : cond.isNight
+                              ? 'border-indigo-400 bg-indigo-950/70 text-indigo-200'
+                              : 'border-amber-400 bg-amber-950/50 text-amber-200'
+                          : 'bg-[#121824] text-slate-400 hover:text-slate-200'
+                      } ${lockedByLanGuest ? 'cursor-not-allowed opacity-60' : ''}`}
+                    >
+                      {cond.labelTr}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -998,17 +1274,47 @@ export function RaceScreen({
                 </span>
               )}
               {hud.phase === 'burnout' ? (
-                <button
-                  type="button"
-                  onClick={handleAdvanceToStaging}
-                  className={`pixel-btn px-2.5 py-1 font-pixel text-[10px] font-bold sm:px-3 sm:text-[11px] ${
-                    tireInWindow
-                      ? 'border-emerald-300 bg-emerald-400 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.45)] hover:bg-emerald-300'
-                      : 'border-amber-300 bg-amber-500 text-slate-950 hover:bg-amber-400'
-                  }`}
-                >
-                  ÇİZGİYE GEÇ (STAGE)
-                </button>
+                raceMode === 'lan' ? (
+                  !lanSession.roomCode || !lanSession.opponent ? (
+                    <button
+                      type="button"
+                      onClick={() => setLanModalOpen(true)}
+                      className="pixel-btn border-cyan-400 bg-cyan-500/25 px-2.5 py-1 font-pixel text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/35 sm:px-3 sm:text-[11px]"
+                    >
+                      {lanSession.roomCode ? 'RAKİP BEKLENİYOR...' : 'LAN LOBİ AÇ'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleAdvanceToStaging}
+                      className={`pixel-btn px-2.5 py-1 font-pixel text-[10px] font-bold sm:px-3 sm:text-[11px] ${
+                        lanSession.selfReady
+                          ? 'border-cyan-300 bg-cyan-600/40 text-cyan-100'
+                          : tireInWindow
+                            ? 'border-emerald-300 bg-emerald-400 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.45)] hover:bg-emerald-300'
+                            : 'border-amber-300 bg-amber-500 text-slate-950 hover:bg-amber-400'
+                      }`}
+                    >
+                      {lanSession.selfReady
+                        ? 'RAKİP HAZIRLANIYOR...'
+                        : lanSession.opponentReady
+                          ? 'RAKİP HAZIR — ÇİZGİYE GEÇ!'
+                          : 'ÇİZGİYE GEÇ (STAGE)'}
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleAdvanceToStaging}
+                    className={`pixel-btn px-2.5 py-1 font-pixel text-[10px] font-bold sm:px-3 sm:text-[11px] ${
+                      tireInWindow
+                        ? 'border-emerald-300 bg-emerald-400 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.45)] hover:bg-emerald-300'
+                        : 'border-amber-300 bg-amber-500 text-slate-950 hover:bg-amber-400'
+                    }`}
+                  >
+                    ÇİZGİYE GEÇ (STAGE)
+                  </button>
+                )
               ) : hud.phase === 'staging' ? (
                 <span className="rounded border border-amber-400/70 bg-amber-950/60 px-2 py-0.5 font-pixel text-[10px] text-amber-300">
                   {hud.treeState === 'staged' ? 'HAZIRLAN' : 'YEŞİLİ BEKLE'}
@@ -1366,7 +1672,7 @@ export function RaceScreen({
         )}
 
         {/* False Start Disqualification Overlay */}
-        {hud.phase === 'false_start' && (
+        {!summary && hud.phase === 'false_start' && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-[1px]">
             <div className="pixel-panel max-h-[92%] w-full max-w-md overflow-y-auto border-rose-500 p-4 text-center sm:p-5">
               <div className="font-pixel text-base text-rose-400 sm:text-lg">
@@ -1510,20 +1816,37 @@ export function RaceScreen({
                 </button>
                 <button
                   type="button"
+                  disabled={raceMode === 'lan' && lanRematchVoted}
                   onClick={handleRestartRace}
-                  className="pixel-btn border-amber-400 bg-amber-500 px-4 py-2 font-pixel text-xs font-bold text-slate-950 hover:bg-amber-400"
+                  className="pixel-btn border-amber-400 bg-amber-500 px-4 py-2 font-pixel text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
                 >
-                  {summary.tournamentRound
-                    ? summary.won
-                      ? TOURNAMENT_ROUNDS[summary.tournamentRound - 1].nextButtonTr
-                      : 'YENİ TURNUVA BAŞLAT'
-                    : 'TEKRAR YARIŞ'}
+                  {raceMode === 'lan'
+                    ? lanRematchVoted
+                      ? 'RAKİP ONAYI BEKLENİYOR...'
+                      : 'TEKRAR YARIŞ (RÖVANŞ)'
+                    : summary.tournamentRound
+                      ? summary.won
+                        ? TOURNAMENT_ROUNDS[summary.tournamentRound - 1].nextButtonTr
+                        : 'YENİ TURNUVA BAŞLAT'
+                      : 'TEKRAR YARIŞ'}
                 </button>
               </div>
             </div>
           </div>
         )}
       </section>
+
+      {lanModalOpen && (
+        <LanLobbyModal
+          client={lanClient}
+          session={lanSession}
+          playerName={playerName}
+          car={car}
+          distanceId={distanceId}
+          conditionId={conditionId}
+          onClose={() => setLanModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

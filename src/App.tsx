@@ -653,6 +653,7 @@ export default function App() {
 
         {activeScreen === 'race' && (
           <RaceScreen
+            playerName={player.profileName}
             car={activeCar}
             garageCars={player.garageCars}
             defeatedBossIds={player.defeatedBossIds}

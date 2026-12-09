@@ -43,7 +43,19 @@ npm run dev
 
 # 4. Üretim (production) derlemesini al
 npm run build
+
+# 5. LAN / Hotspot Çok Oyunculu Sunucuyu Başlat (PC + Telefon/APK)
+npm run host:build
 ```
+
+## LAN / Hotspot 1v1 Drag Modu (İnternetsiz Yerel Ağ)
+
+1. PC üzerinde `npm run host:build` (veya zaten build aldıysan `npm run host`) komutunu çalıştır.
+2. Terminalde görünen **LAN IP** adresini ve **QR Kodu** paylaş (`http://<yerel-ip>:3001`).
+3. Telefonlar aynı Wi-Fi veya Telefon Hotspot'una bağlıyken:
+   - **Tarayıcıdan:** QR kodu okut veya `http://<yerel-ip>:3001` adresini aç.
+   - **Android APK içinden:** `YARIŞ → LAN / HOTSPOT → LAN LOBİ AÇ` ekranından sunucu IP'sini (`<yerel-ip>:3001`) girip bağlan.
+4. Bir oyuncu **ODA OLUŞTUR** diyerek 4 haneli kodu alır, diğer oyuncu **KATIL** ile odaya girer. Her iki taraf `ÇİZGİYE GEÇ (STAGE)` dediğinde kalkış ışıkları senkronize başlar.
 
 ## GitHub Pages Üzerinde Yayınlama
 

@@ -70,7 +70,7 @@ export type RaceDistanceId = 'quarter' | 'half' | 'mile';
 
 export type TrackConditionId = 'day-dry' | 'night-dry' | 'night-rain';
 
-export type RaceModeId = 'quick' | 'boss' | 'tournament';
+export type RaceModeId = 'quick' | 'boss' | 'tournament' | 'lan';
 
 export interface DealershipCarListing {
   id: string;
