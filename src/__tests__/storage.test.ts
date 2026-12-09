@@ -80,4 +80,40 @@ describe('storage persistence & sanitization', () => {
     clearSavedPlayerState();
     expect(window.localStorage.getItem(SAVE_STORAGE_KEY)).toBeNull();
   });
+
+  it('sanitizes ECU tune stages and strips legacy night-meet fields', () => {
+    const legacySave = {
+      profileName: 'TUNER',
+      cash: 25000,
+      garageTheme: 'night-meet',
+      nightMeet: { active: true },
+      nightMeetHistory: ['npc-supra'],
+      activeCarId: 'car-ecu-1',
+      garageCars: [
+        {
+          id: 'car-ecu-1',
+          ecuTuneStage: 2,
+          ownedEcuTuneStages: [2, 99, -1, 'invalid'],
+        },
+        {
+          id: 'car-ecu-bad',
+          ecuTuneStage: 7,
+          ownedEcuTuneStages: [],
+        },
+      ],
+    };
+    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(legacySave));
+
+    const loaded = loadPlayerState();
+    expect('garageTheme' in loaded).toBe(false);
+    expect('nightMeet' in loaded).toBe(false);
+    expect('nightMeetHistory' in loaded).toBe(false);
+
+    const car1 = loaded.garageCars.find((c) => c.id === 'car-ecu-1');
+    const car2 = loaded.garageCars.find((c) => c.id === 'car-ecu-bad');
+    expect(car1?.ecuTuneStage).toBe(2);
+    expect(car1?.ownedEcuTuneStages).toEqual([0, 2]);
+    expect(car2?.ecuTuneStage).toBe(0);
+    expect(car2?.ownedEcuTuneStages).toEqual([0]);
+  });
 });

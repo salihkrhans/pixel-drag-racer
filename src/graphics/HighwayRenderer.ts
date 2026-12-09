@@ -1,9 +1,22 @@
+import { getEcuTuneSpec } from '../data/ecuTunes';
+import { CAR_BLUEPRINTS } from './carBlueprints';
 import { PixelArtCarRenderer } from './PixelArtCarRenderer';
 import type {
   Car,
   CarVisualUpgrades,
   VehicleTelemetryState,
 } from '../types/game';
+
+interface HighwaySmokePuff {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  age: number;
+  maxAge: number;
+  density: number;
+}
 
 export type TrafficVehicleKind = 'sedan' | 'hatch' | 'van';
 
@@ -103,6 +116,9 @@ export class HighwayRenderer {
   public static readonly LOGICAL_HEIGHT = LOGICAL_HEIGHT;
 
   private readonly carRenderer: PixelArtCarRenderer;
+  private readonly exhaustSmoke: HighwaySmokePuff[] = [];
+  private lastElapsedSec = 0;
+  private smokeSpawnAccumSec = 0;
 
   constructor() {
     this.carRenderer = new PixelArtCarRenderer();
@@ -191,7 +207,10 @@ export class HighwayRenderer {
                 upgrades: rUpgrades,
                 liveryPixels: rCar.liveryPixels,
                 wheelAngleRad: rState.wheelAngleRad,
-                wheelSpinSpeed: rState.speedMs / Math.max(0.24, rCar.wheelRadiusM),
+                wheelSpinSpeed:
+                  (rState.speedMs / Math.max(0.24, rCar.wheelRadiusM)) *
+                    (1 + rState.wheelSlip * 0.75) +
+                  rState.wheelSlip * 12,
                 elapsedSec: frame.elapsedSec,
               },
               sc
@@ -208,9 +227,85 @@ export class HighwayRenderer {
     // Player Car with continuous analog lateral Y, heading tilt & turn signals
     const playerGy = lerpLaneY(frame.playerLateralY);
     const playerSc = lerpLaneScale(frame.playerLateralY);
+
+    // Update & emit progressive black ECU exhaust smoke behind player car on highway
+    const dt = Math.max(0, Math.min(0.05, frame.elapsedSec - this.lastElapsedSec));
+    this.lastElapsedSec = frame.elapsedSec;
+    for (let i = this.exhaustSmoke.length - 1; i >= 0; i--) {
+      const p = this.exhaustSmoke[i];
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        this.exhaustSmoke.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.96;
+      p.radius += dt * (9 + p.density * 13);
+    }
+
+    const ecuSpec = getEcuTuneSpec(frame.playerCar.ecuTuneStage);
+    if (
+      ecuSpec.smokeIntensity > 0 &&
+      (frame.playerState.rpm > 3100 || frame.playerState.nosActive)
+    ) {
+      const load = frame.playerState.nosActive
+        ? 1.15
+        : Math.max(0.35, Math.min(1, (frame.playerState.rpm - 2600) / 4200));
+      this.smokeSpawnAccumSec += dt * (12 + ecuSpec.smokeIntensity * 24) * load;
+      const bp = CAR_BLUEPRINTS[frame.playerCar.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
+      const pSpriteW = PixelArtCarRenderer.SPRITE_WIDTH * playerSc;
+      const pDx = Math.round(playerAnchorX - pSpriteW / 2);
+      const pDy = Math.round(playerGy - PixelArtCarRenderer.GROUND_Y * playerSc);
+      const pRideShift = Math.round(
+        PixelArtCarRenderer.getRideShiftY(frame.playerCar.visual.rideHeightPx) * playerSc
+      );
+      const tipX = pDx + bp.exhaustX * playerSc;
+      const tipY = pDy + bp.exhaustY * playerSc + pRideShift;
+
+      while (this.smokeSpawnAccumSec >= 1) {
+        this.smokeSpawnAccumSec -= 1;
+        this.exhaustSmoke.push({
+          x: tipX - 3 - Math.random() * 4,
+          y: tipY + (Math.random() - 0.5) * 3,
+          vx: -(120 + frame.playerState.speedMs * 3.8 + ecuSpec.smokeIntensity * 55),
+          vy: -4 - Math.random() * 10,
+          radius: 4.5 + ecuSpec.smokeIntensity * 4.5 + Math.random() * 2.5,
+          age: 0,
+          maxAge: 0.36 + ecuSpec.smokeIntensity * 0.28 + Math.random() * 0.14,
+          density: ecuSpec.smokeIntensity,
+        });
+      }
+      if (this.exhaustSmoke.length > 70) {
+        this.exhaustSmoke.splice(0, this.exhaustSmoke.length - 70);
+      }
+    } else {
+      this.smokeSpawnAccumSec = 0;
+    }
+
     drawQueue.push({
       y: playerGy + 0.1,
       draw: () => {
+        // Draw trailing dark/black ECU exhaust smoke behind the player car
+        if (this.exhaustSmoke.length > 0) {
+          ctx.save();
+          for (const p of this.exhaustSmoke) {
+            const t = Math.max(0, Math.min(1, p.age / p.maxAge));
+            const fade = (1 - t) * (1 - t * 0.3);
+            const outerAlpha = Math.min(0.82, fade * (0.35 + p.density * 0.44));
+            const coreAlpha = Math.min(0.9, fade * (0.28 + p.density * 0.54));
+            ctx.fillStyle = `rgba(24, 28, 36, ${outerAlpha.toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = `rgba(6, 8, 12, ${coreAlpha.toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.radius * 0.58, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
         const flashing = frame.headlightFlashSec > 0;
         this.drawHeadlightCone(
           ctx,
@@ -258,7 +353,9 @@ export class HighwayRenderer {
             liveryPixels: frame.playerCar.liveryPixels,
             wheelAngleRad: frame.playerState.wheelAngleRad,
             wheelSpinSpeed:
-              frame.playerState.speedMs / Math.max(0.24, frame.playerCar.wheelRadiusM),
+              (frame.playerState.speedMs / Math.max(0.24, frame.playerCar.wheelRadiusM)) *
+                (1 + frame.playerState.wheelSlip * 0.75) +
+              frame.playerState.wheelSlip * 12,
             idleBouncePx:
               frame.playerState.nosActive || frame.playerState.revLimiterActive
                 ? Math.sin(frame.elapsedSec * 48) * 0.6

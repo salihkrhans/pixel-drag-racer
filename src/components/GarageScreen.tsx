@@ -21,11 +21,8 @@ import {
   GarageSceneRenderer,
   INTERIOR_HEIGHT,
   INTERIOR_WIDTH,
-  NIGHT_MEET_NPC_CARS,
-  hitTestNightMeetScene,
   type GarageHoverTarget,
   type GarageViewMode,
-  type NightMeetNpcSpec,
   type RectBox,
 } from '../graphics/GarageSceneRenderer';
 import { LiveryEditorModal } from './LiveryEditorModal';
@@ -35,7 +32,6 @@ import {
   type Car,
   type CarVisualConfig,
   type CarVisualUpgrades,
-  type GarageThemeId,
   type PaintColorId,
   type PartCategory,
   type ShopPart,
@@ -47,25 +43,21 @@ interface GarageScreenProps {
   garageCars: Car[];
   totalGarageSlots: number;
   cash: number;
-  garageTheme: GarageThemeId;
-  onChangeGarageTheme: (theme: GarageThemeId) => void;
   onSelectCar: (carId: string) => void;
   onRenameCar: (newName: string) => void;
   onSaveLivery: (liveryPixels: Record<string, string>) => void;
   onUpdateVisual: (patch: Partial<CarVisualConfig>) => void;
   onBuyPart: (part: ShopPart) => void;
   onEquipPart: (category: PartCategory, partId: string) => void;
+  onGoToDealership: () => void;
   onGoToRace: () => void;
+  onGoToLanRace: () => void;
+  onGoToHighway: () => void;
   onGoToTuning: () => void;
 }
 
 type InteriorDockPanel = 'parts' | 'suspension' | 'paint' | 'wheels' | null;
 type PartsShopGroup = 'engine-turbo' | 'exhaust-nos' | 'tires-weight';
-
-const GARAGE_THEME_OPTIONS: ReadonlyArray<{ id: GarageThemeId; labelTr: string }> = [
-  { id: 'workshop', labelTr: 'ATÖLYE' },
-  { id: 'night-meet', labelTr: 'GECE BULUŞMASI' },
-];
 
 function pointInRect(px: number, py: number, box: RectBox): boolean {
   return px >= box.x && px <= box.x + box.w && py >= box.y && py <= box.y + box.h;
@@ -90,15 +82,16 @@ export function GarageScreen({
   garageCars,
   totalGarageSlots,
   cash,
-  garageTheme,
-  onChangeGarageTheme,
   onSelectCar,
   onRenameCar,
   onSaveLivery,
   onUpdateVisual,
   onBuyPart,
   onEquipPart,
+  onGoToDealership,
   onGoToRace,
+  onGoToLanRace,
+  onGoToHighway,
   onGoToTuning,
 }: GarageScreenProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -110,13 +103,6 @@ export function GarageScreen({
   const [renameModalOpen, setRenameModalOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState(car.name);
   const [hoveredTarget, setHoveredTarget] = useState<GarageHoverTarget>(null);
-  const [hoveredNpcId, setHoveredNpcId] = useState<string | null>(null);
-  const [npcTooltipPos, setNpcTooltipPos] = useState<{ x: number; y: number } | null>(
-    null
-  );
-  const [inspectedMeetCar, setInspectedMeetCar] = useState<NightMeetNpcSpec | null>(
-    null
-  );
 
   const perf = useMemo(() => computeCarPerformance(car), [car]);
   const badgeTheme = getClassBadgeTheme(perf.performanceClass);
@@ -130,32 +116,25 @@ export function GarageScreen({
   // Refs for decoupled 60 FPS canvas rendering without React re-renders
   const stateRef = useRef<{
     viewMode: GarageViewMode;
-    garageTheme: GarageThemeId;
     car: Car;
     garageCars: Car[];
     upgrades: CarVisualUpgrades;
     spinEnabled: boolean;
     hoveredTarget: GarageHoverTarget;
-    hoveredNpcId: string | null;
-    selectedNpcId: string | null;
     transitionDir: 1 | -1;
     entryTriggerId: number;
   }>({
     viewMode,
-    garageTheme,
     car,
     garageCars,
     upgrades: perf.visualUpgrades,
     spinEnabled: wheelTestSpin,
     hoveredTarget: null,
-    hoveredNpcId: null,
-    selectedNpcId: null,
     transitionDir: 1,
     entryTriggerId: 0,
   });
 
   const prevViewModeRef = useRef<GarageViewMode>(viewMode);
-  const prevThemeRef = useRef<GarageThemeId>(garageTheme);
 
   const handleCycleCar = useCallback(
     (dir: -1 | 1) => {
@@ -170,38 +149,17 @@ export function GarageScreen({
   useEffect(() => {
     const enteringInterior =
       prevViewModeRef.current === 'exterior' && viewMode === 'interior';
-    const switchingInteriorTheme =
-      viewMode === 'interior' && prevThemeRef.current !== garageTheme;
-    if (enteringInterior || switchingInteriorTheme) {
+    if (enteringInterior) {
       stateRef.current.entryTriggerId += 1;
     }
-    if (garageTheme === 'night-meet') {
-      setActiveDockPanel(null);
-    } else {
-      setInspectedMeetCar(null);
-      setHoveredNpcId(null);
-      setNpcTooltipPos(null);
-    }
-    if (viewMode === 'exterior') {
-      setInspectedMeetCar(null);
-      setHoveredNpcId(null);
-      setNpcTooltipPos(null);
-    }
     prevViewModeRef.current = viewMode;
-    prevThemeRef.current = garageTheme;
 
     stateRef.current.viewMode = viewMode;
-    stateRef.current.garageTheme = garageTheme;
     stateRef.current.car = car;
     stateRef.current.garageCars = garageCars;
     stateRef.current.upgrades = perf.visualUpgrades;
     stateRef.current.spinEnabled = wheelTestSpin;
-  }, [viewMode, garageTheme, car, garageCars, perf.visualUpgrades, wheelTestSpin]);
-
-  useEffect(() => {
-    stateRef.current.hoveredNpcId = hoveredNpcId;
-    stateRef.current.selectedNpcId = inspectedMeetCar?.id ?? null;
-  }, [hoveredNpcId, inspectedMeetCar]);
+  }, [viewMode, car, garageCars, perf.visualUpgrades, wheelTestSpin]);
 
   const canvasWidth = viewMode === 'exterior' ? EXTERIOR_WIDTH : INTERIOR_WIDTH;
   const canvasHeight = viewMode === 'exterior' ? EXTERIOR_HEIGHT : INTERIOR_HEIGHT;
@@ -251,17 +209,15 @@ export function GarageScreen({
             wheelAngularVel > 0.4 && Math.floor(elapsedSec * 14) % 2 === 0 ? 0.5 : 0;
           sceneRenderer.renderInterior(ctx, {
             carId: st.car.id,
-            theme: st.garageTheme,
             visual: st.car.visual,
             bodyStyle: st.car.bodyStyle,
             upgrades: st.upgrades,
             liveryPixels: st.car.liveryPixels,
             wheelAngleRad,
+            wheelSpinSpeed: wheelAngularVel,
             idleBouncePx: idleBounce,
             transitionDirection: st.transitionDir,
             entryTriggerId: st.entryTriggerId,
-            hoveredNpcId: st.hoveredNpcId,
-            selectedNpcId: st.selectedNpcId,
             elapsedSec,
           });
         }
@@ -308,51 +264,11 @@ export function GarageScreen({
       const hit = hitTestExterior(e);
       stateRef.current.hoveredTarget = hit;
       setHoveredTarget(hit);
-      if (hoveredNpcId !== null) {
-        setHoveredNpcId(null);
-        setNpcTooltipPos(null);
-      }
-      return;
-    }
-
-    if (stateRef.current.garageTheme === 'night-meet') {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-      const lx = ((e.clientX - rect.left) / rect.width) * INTERIOR_WIDTH;
-      const ly = ((e.clientY - rect.top) / rect.height) * INTERIOR_HEIGHT;
-      const hit = hitTestNightMeetScene(lx, ly);
-      if (hit && hit !== 'hero') {
-        setHoveredNpcId(hit);
-        setNpcTooltipPos({ x: lx, y: ly });
-      } else {
-        if (hoveredNpcId !== null) {
-          setHoveredNpcId(null);
-          setNpcTooltipPos(null);
-        }
-      }
     }
   };
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (stateRef.current.viewMode === 'interior') {
-      if (stateRef.current.garageTheme === 'night-meet') {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const rect = canvas.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) return;
-        const lx = ((e.clientX - rect.left) / rect.width) * INTERIOR_WIDTH;
-        const ly = ((e.clientY - rect.top) / rect.height) * INTERIOR_HEIGHT;
-        const hit = hitTestNightMeetScene(lx, ly);
-        if (hit && hit !== 'hero') {
-          const npc = NIGHT_MEET_NPC_CARS.find((c) => c.id === hit) ?? null;
-          setInspectedMeetCar(npc);
-        } else {
-          // Clicking player's hero car or empty floor restores own vehicle specs
-          setInspectedMeetCar(null);
-        }
-      }
       return;
     }
 
@@ -410,44 +326,6 @@ export function GarageScreen({
       : `${hoveredCar.name} aracını seç`;
   }, [hoveredTarget, garageCars, car.id]);
 
-  const hoveredNpcSpec = useMemo(
-    () =>
-      hoveredNpcId
-        ? NIGHT_MEET_NPC_CARS.find((c) => c.id === hoveredNpcId) ?? null
-        : null,
-    [hoveredNpcId]
-  );
-
-  const isInspectingNpc =
-    viewMode === 'interior' && garageTheme === 'night-meet' && inspectedMeetCar !== null;
-  const telemetryTarget = isInspectingNpc
-    ? {
-        name: inspectedMeetCar.name,
-        performanceClass: inspectedMeetCar.performanceClass,
-        performanceRating: inspectedMeetCar.performanceRating,
-        drivetrain: inspectedMeetCar.drivetrain,
-        peakHorsepowerBg: inspectedMeetCar.peakHorsepowerBg,
-        peakTorqueNm: inspectedMeetCar.peakTorqueNm,
-        totalWeightKg: inspectedMeetCar.totalWeightKg,
-        maxBoostPsi: inspectedMeetCar.maxBoostPsi,
-        nosBonusHp: inspectedMeetCar.nosBonusHp,
-        nosDurationSec: inspectedMeetCar.nosDurationSec,
-        badgeTheme: getClassBadgeTheme(inspectedMeetCar.performanceClass),
-      }
-    : {
-        name: car.name,
-        performanceClass: perf.performanceClass,
-        performanceRating: perf.performanceRating,
-        drivetrain: car.drivetrain,
-        peakHorsepowerBg: perf.peakHorsepowerBg,
-        peakTorqueNm: perf.peakTorqueNm,
-        totalWeightKg: perf.totalWeightKg,
-        maxBoostPsi: perf.maxBoostPsi,
-        nosBonusHp: perf.nosBonusHp,
-        nosDurationSec: perf.nosDurationSec,
-        badgeTheme,
-      };
-
   return (
     <div className="relative flex h-full min-h-0 w-full flex-1 items-center justify-center overflow-hidden bg-[#0a0e17] p-0.5 sm:p-1.5">
       {/* Zero-Scroll Full-Viewport Crisp 16:9 1280x720 Stage */}
@@ -460,14 +338,10 @@ export function GarageScreen({
           onMouseLeave={() => {
             stateRef.current.hoveredTarget = null;
             setHoveredTarget(null);
-            setHoveredNpcId(null);
-            setNpcTooltipPos(null);
           }}
           onClick={handleCanvasClick}
           className={`block h-full w-full ${
-            hoveredTarget !== null || hoveredNpcId !== null
-              ? 'cursor-pointer'
-              : 'cursor-default'
+            hoveredTarget !== null ? 'cursor-pointer' : 'cursor-default'
           }`}
         />
 
@@ -548,52 +422,32 @@ export function GarageScreen({
             </div>
           </div>
 
-          {/* Interior Theme Pill Switcher inside the same non-overlapping top-left flex bar */}
-          {viewMode === 'interior' && (
-            <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-slate-600/70 bg-slate-950/85 p-1 whitespace-nowrap shadow-xl backdrop-blur-md">
-              {GARAGE_THEME_OPTIONS.map((opt) => {
-                const isSelected = garageTheme === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onChangeGarageTheme(opt.id)}
-                    className={`rounded-full px-3 py-1 font-pixel text-[10px] tracking-wider transition-all duration-300 ease-out ${
-                      isSelected
-                        ? 'bg-gradient-to-r from-amber-500 to-amber-400 font-bold text-slate-950 shadow-md shadow-amber-500/25'
-                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-                    }`}
-                  >
-                    {opt.labelTr}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Right: Quick Action Controls (Exterior Only — kept out of Interior for clean stage) */}
+          {/* Right: Quick Action Controls (Exterior Only — single-row GALERİ / ATÖLYE / MÜHENDİSLİK) */}
           {viewMode === 'exterior' && (
-            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-700/60 bg-slate-950/75 px-2 py-1.5 shadow-xl backdrop-blur-md">
+            <div className="pointer-events-auto flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700/60 bg-slate-950/75 px-2 py-1.5 shadow-xl backdrop-blur-md">
               <button
                 type="button"
-                onClick={openRenameDialog}
-                className="rounded-lg border border-slate-700/80 bg-slate-900/85 px-2.5 py-1.5 font-pixel text-[10px] text-slate-200 transition-all hover:border-slate-500 hover:text-white"
+                onClick={onGoToDealership}
+                className="rounded-lg border border-cyan-500/45 bg-slate-900/85 px-2.5 py-1.5 font-pixel text-[10px] tracking-wider text-cyan-300 transition-all hover:border-cyan-400 hover:bg-cyan-500/15 hover:text-cyan-200"
               >
-                İSİM DEĞİŞTİR
+                GALERİ
               </button>
               <button
                 type="button"
-                onClick={() => setLiveryEditorOpen(true)}
-                className="rounded-lg border border-cyan-500/40 bg-slate-900/85 px-2.5 py-1.5 font-pixel text-[10px] text-cyan-300 transition-all hover:border-cyan-400 hover:text-cyan-200"
+                onClick={() => {
+                  setViewMode('interior');
+                  setActiveDockPanel(null);
+                }}
+                className="rounded-lg border border-amber-500/55 bg-amber-500/15 px-2.5 py-1.5 font-pixel text-[10px] tracking-wider text-amber-300 transition-all hover:border-amber-400 hover:bg-amber-500/25 hover:text-amber-200"
               >
-                ÖZEL KAPLAMA
+                ATÖLYE
               </button>
               <button
                 type="button"
                 onClick={onGoToTuning}
-                className="rounded-lg border border-amber-500/50 bg-amber-500/15 px-2.5 py-1.5 font-pixel text-[10px] text-amber-300 transition-all hover:border-amber-400 hover:bg-amber-500/25 hover:text-amber-200"
+                className="rounded-lg border border-emerald-500/45 bg-emerald-500/12 px-2.5 py-1.5 font-pixel text-[10px] tracking-wider text-emerald-300 transition-all hover:border-emerald-400 hover:bg-emerald-500/22 hover:text-emerald-200"
               >
-                DİNAMOMETRE / ŞANZIMAN
+                MÜHENDİSLİK
               </button>
             </div>
           )}
@@ -614,7 +468,7 @@ export function GarageScreen({
             {/* Floating Turkish pill label on Right Cyan Bay Door hover */}
             {hoveredTarget === 'dyno-door' && (
               <div className="pointer-events-none absolute top-[36.5%] left-[65.2%] z-20 -translate-x-1/2 -translate-y-1/2 animate-fadeIn rounded-full border border-cyan-400/90 bg-slate-950/88 px-3.5 py-1.5 font-pixel text-[11px] tracking-wider text-cyan-300 shadow-lg shadow-cyan-500/25 backdrop-blur-md">
-                DYNO & ŞANZIMAN
+                MÜHENDİSLİK
               </div>
             )}
 
@@ -632,15 +486,33 @@ export function GarageScreen({
               </div>
             )}
 
-            {/* Bottom-right launch zone pill matching the yellow-black launch lane */}
-            <button
-              type="button"
-              onClick={onGoToRace}
-              className="absolute right-3 bottom-3 z-20 flex items-center gap-2 rounded-xl border border-amber-400/90 bg-slate-950/85 px-4 py-2 font-pixel text-[11px] font-bold tracking-[0.1em] text-amber-300 shadow-xl shadow-black/60 backdrop-blur-md transition-all duration-200 hover:bg-amber-400 hover:text-slate-950"
-            >
-              <span className="h-2 w-2 rounded-full bg-current" />
-              PİSTE ÇIK →
-            </button>
+            {/* Bottom-right launch actions: LAN / HOTSPOT, OTOBAN and PİSTE ÇIK → */}
+            <div className="absolute right-3 bottom-3 z-20 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onGoToLanRace}
+                title="Hotspot / Yerel Ağ (LAN) 1v1 Drag"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-400/80 bg-slate-950/85 px-3 py-2 font-pixel text-[10px] font-bold tracking-[0.08em] text-emerald-300 shadow-xl shadow-black/60 backdrop-blur-md transition-all duration-200 hover:bg-emerald-400 hover:text-slate-950 sm:px-3.5 sm:text-[11px]"
+              >
+                <span className="h-2 w-2 rounded-full bg-current" />
+                LAN / HOTSPOT
+              </button>
+              <button
+                type="button"
+                onClick={onGoToHighway}
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-cyan-400/80 bg-slate-950/85 px-3.5 py-2 font-pixel text-[10px] font-bold tracking-[0.1em] text-cyan-300 shadow-xl shadow-black/60 backdrop-blur-md transition-all duration-200 hover:bg-cyan-400 hover:text-slate-950 sm:text-[11px]"
+              >
+                OTOBAN
+              </button>
+              <button
+                type="button"
+                onClick={onGoToRace}
+                className="flex items-center gap-2 whitespace-nowrap rounded-xl border border-amber-400/90 bg-slate-950/85 px-4 py-2 font-pixel text-[10px] font-bold tracking-[0.1em] text-amber-300 shadow-xl shadow-black/60 backdrop-blur-md transition-all duration-200 hover:bg-amber-400 hover:text-slate-950 sm:text-[11px]"
+              >
+                <span className="h-2 w-2 rounded-full bg-current" />
+                PİSTE ÇIK →
+              </button>
+            </div>
           </>
         )}
 
@@ -649,55 +521,40 @@ export function GarageScreen({
         {/* ============================================================= */}
         {viewMode === 'interior' && (
           <>
-            {/* Floating Turkish Tooltip when hovering an NPC Show Car in GECE BULUŞMASI */}
-            {garageTheme === 'night-meet' && hoveredNpcSpec && npcTooltipPos && (
-              <div
-                className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-full rounded-lg border border-amber-400/85 bg-slate-950/90 px-2.5 py-1 font-sans text-[11px] font-semibold tracking-wide whitespace-nowrap text-amber-200 shadow-xl backdrop-blur-md"
-                style={{
-                  left: `${Math.max(14, Math.min(86, (npcTooltipPos.x / INTERIOR_WIDTH) * 100))}%`,
-                  top: `${Math.max(12, (npcTooltipPos.y / INTERIOR_HEIGHT) * 100 - 2.5)}%`,
-                }}
-              >
-                {hoveredNpcSpec.name} • {hoveredNpcSpec.performanceClass}{' '}
-                {hoveredNpcSpec.performanceRating} — İNCELE
-              </div>
-            )}
-
             {/* Right Floating Ultra-Compact High-DPI Telemetry Card */}
-            <aside
-              className={`pointer-events-auto absolute top-3 right-3 z-20 flex max-h-[82%] w-48 max-w-[228px] flex-col gap-1.5 overflow-y-auto rounded-xl border bg-slate-950/82 p-2 font-sans antialiased shadow-2xl backdrop-blur-md sm:w-56 sm:p-2.5 ${
-                isInspectingNpc ? 'border-cyan-400/70' : 'border-slate-700/60'
-              }`}
-            >
-              {isInspectingNpc && (
-                <div className="flex items-center justify-between gap-1 rounded-md border border-cyan-500/40 bg-cyan-950/55 px-2 py-0.5 text-[9px] font-bold tracking-wider text-cyan-200 uppercase">
-                  <span>BULUŞMA ARACI</span>
-                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
-                </div>
-              )}
-
+            <aside className="pointer-events-auto absolute top-3 right-3 z-20 flex max-h-[82%] w-48 max-w-[228px] flex-col gap-1.5 overflow-y-auto rounded-xl border border-slate-700/60 bg-slate-950/82 p-2 font-sans antialiased shadow-2xl backdrop-blur-md sm:w-56 sm:p-2.5">
               <div className="border-b border-slate-800/90 pb-1.5">
                 <div className="flex items-center justify-between gap-1.5">
-                  <h2 className="truncate text-xs font-semibold tracking-tight text-white">
-                    {telemetryTarget.name}
-                  </h2>
+                  <div className="flex min-w-0 items-center gap-1">
+                    <h2 className="truncate text-xs font-semibold tracking-tight text-white">
+                      {car.name}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={openRenameDialog}
+                      title="Araç İsmini Değiştir"
+                      aria-label="Araç İsmini Değiştir"
+                      className="shrink-0 rounded border border-slate-700/80 bg-slate-900/90 px-1 py-0.5 text-[10px] leading-none text-slate-300 transition hover:border-amber-400/80 hover:text-amber-300"
+                    >
+                      ✎
+                    </button>
+                  </div>
                   <span
-                    className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums text-slate-950 ${telemetryTarget.badgeTheme.bgClass} ${telemetryTarget.badgeTheme.borderClass}`}
+                    className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums text-slate-950 ${badgeTheme.bgClass} ${badgeTheme.borderClass}`}
                   >
-                    {telemetryTarget.performanceClass}{' '}
-                    {telemetryTarget.performanceRating}
+                    {perf.performanceClass} {perf.performanceRating}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center gap-1.5">
                   <span
                     className={`rounded border px-1 py-0.5 text-[9px] font-bold leading-none tracking-wide ${getDrivetrainPillClass(
-                      telemetryTarget.drivetrain
+                      car.drivetrain
                     )}`}
                   >
-                    {telemetryTarget.drivetrain}
+                    {car.drivetrain}
                   </span>
                   <span className="truncate text-[10px] text-slate-400">
-                    {DRIVETRAIN_LABELS_TR[telemetryTarget.drivetrain]}
+                    {DRIVETRAIN_LABELS_TR[car.drivetrain]}
                   </span>
                 </div>
               </div>
@@ -705,30 +562,26 @@ export function GarageScreen({
               <div className="grid grid-cols-2 gap-1 text-[11px]">
                 <TelemetryStatTile
                   label="GÜÇ"
-                  value={`${telemetryTarget.peakHorsepowerBg} BG`}
+                  value={`${perf.peakHorsepowerBg} BG`}
                   valueClass="text-amber-300"
                 />
                 <TelemetryStatTile
                   label="TORK"
-                  value={`${telemetryTarget.peakTorqueNm} Nm`}
+                  value={`${perf.peakTorqueNm} Nm`}
                   valueClass="text-cyan-300"
                 />
                 <TelemetryStatTile
                   label="AĞIRLIK"
-                  value={`${telemetryTarget.totalWeightKg.toLocaleString('tr-TR')} kg`}
+                  value={`${perf.totalWeightKg.toLocaleString('tr-TR')} kg`}
                   valueClass="text-slate-100"
                 />
                 <TelemetryStatTile
                   label="TURBO"
                   value={
-                    telemetryTarget.maxBoostPsi > 0
-                      ? `${telemetryTarget.maxBoostPsi} PSI`
-                      : 'Atmosferik'
+                    perf.maxBoostPsi > 0 ? `${perf.maxBoostPsi} PSI` : 'Atmosferik'
                   }
                   valueClass={
-                    telemetryTarget.maxBoostPsi > 0
-                      ? 'text-sky-300'
-                      : 'text-slate-400'
+                    perf.maxBoostPsi > 0 ? 'text-sky-300' : 'text-slate-400'
                   }
                 />
               </div>
@@ -739,30 +592,20 @@ export function GarageScreen({
                 </span>
                 <span
                   className={
-                    telemetryTarget.nosBonusHp > 0
+                    perf.nosBonusHp > 0
                       ? 'font-semibold text-cyan-300'
                       : 'text-slate-500'
                   }
                 >
-                  {telemetryTarget.nosBonusHp > 0
-                    ? `+${telemetryTarget.nosBonusHp} BG (${telemetryTarget.nosDurationSec} sn)`
+                  {perf.nosBonusHp > 0
+                    ? `+${perf.nosBonusHp} BG (${perf.nosDurationSec} sn)`
                     : 'Takılı Değil'}
                 </span>
               </div>
-
-              {isInspectingNpc && (
-                <button
-                  type="button"
-                  onClick={() => setInspectedMeetCar(null)}
-                  className="mt-0.5 w-full rounded-lg border border-amber-400/70 bg-amber-500/15 py-1 text-[10px] font-bold tracking-wide text-amber-200 transition hover:bg-amber-400 hover:text-slate-950"
-                >
-                  KENDİ ARACIMA DÖN
-                </button>
-              )}
             </aside>
 
-            {/* Left Floating Frosted-Glass Customization Drawer (ATÖLYE only) */}
-            {garageTheme === 'workshop' && activeDockPanel !== null && (
+            {/* Left Floating Frosted-Glass Customization Drawer */}
+            {activeDockPanel !== null && (
               <div className="absolute top-16 left-3 z-20 flex max-h-[52%] w-[336px] max-w-[calc(100%-280px)] flex-col overflow-hidden rounded-2xl border border-amber-400/50 bg-slate-950/88 p-3 shadow-2xl backdrop-blur-md">
                 {/* Drawer Header */}
                 <div className="mb-2 flex items-center justify-between border-b border-slate-800 pb-1.5">
@@ -989,50 +832,68 @@ export function GarageScreen({
               </div>
             )}
 
-            {/* Bottom Frosted-Glass Unified Customization & Parts Bar (ATÖLYE only) */}
-            {garageTheme === 'workshop' && (
-              <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-slate-700/60 bg-slate-950/80 p-1.5 shadow-2xl backdrop-blur-md">
-                <BottomDockTab
-                  active={activeDockPanel === 'parts'}
-                  icon="⚙"
-                  label="PARÇA TAK"
-                  onClick={() => toggleDockPanel('parts')}
-                />
-                <BottomDockTab
-                  active={activeDockPanel === 'suspension'}
-                  icon="↕"
-                  label="SÜSPANSİYON"
-                  onClick={() => toggleDockPanel('suspension')}
-                />
-                <BottomDockTab
-                  active={activeDockPanel === 'paint'}
-                  icon="▣"
-                  label="BOYA"
-                  onClick={() => toggleDockPanel('paint')}
-                />
-                <BottomDockTab
-                  active={activeDockPanel === 'wheels'}
-                  icon="◎"
-                  label="JANT"
-                  onClick={() => toggleDockPanel('wheels')}
-                />
-                <BottomDockTab
-                  active={liveryEditorOpen}
-                  icon="✦"
-                  label="KAPLAMA"
-                  onClick={() => setLiveryEditorOpen(true)}
-                />
-              </div>
-            )}
+            {/* Bottom Frosted-Glass Unified Customization & Parts Bar */}
+            <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-slate-700/60 bg-slate-950/80 p-1.5 shadow-2xl backdrop-blur-md">
+              <BottomDockTab
+                active={activeDockPanel === 'parts'}
+                icon="⚙"
+                label="PARÇA TAK"
+                onClick={() => toggleDockPanel('parts')}
+              />
+              <BottomDockTab
+                active={activeDockPanel === 'suspension'}
+                icon="↕"
+                label="SÜSPANSİYON"
+                onClick={() => toggleDockPanel('suspension')}
+              />
+              <BottomDockTab
+                active={activeDockPanel === 'paint'}
+                icon="▣"
+                label="BOYA"
+                onClick={() => toggleDockPanel('paint')}
+              />
+              <BottomDockTab
+                active={activeDockPanel === 'wheels'}
+                icon="◎"
+                label="JANT"
+                onClick={() => toggleDockPanel('wheels')}
+              />
+              <BottomDockTab
+                active={liveryEditorOpen}
+                icon="✦"
+                label="KAPLAMA"
+                onClick={() => setLiveryEditorOpen(true)}
+              />
+            </div>
 
-            {/* Bottom-Right Quick Race Launch Button */}
+            {/* Bottom-Left Quick Hotspot / LAN 1v1 Trigger */}
             <button
               type="button"
-              onClick={onGoToRace}
-              className="absolute right-3 bottom-3 z-20 flex items-center gap-2 rounded-xl border border-amber-400/80 bg-slate-950/80 px-4 py-2.5 font-pixel text-[10px] font-bold tracking-wider text-amber-300 shadow-xl backdrop-blur-md transition-all duration-200 hover:bg-amber-400 hover:text-slate-950"
+              onClick={onGoToLanRace}
+              title="Hotspot / Yerel Ağ (LAN) 1v1 Drag"
+              className="absolute bottom-3 left-3 z-20 flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-400/80 bg-slate-950/80 px-3 py-2.5 font-pixel text-[10px] font-bold tracking-wider text-emerald-300 shadow-xl backdrop-blur-md transition-all duration-200 hover:bg-emerald-400 hover:text-slate-950 sm:px-3.5"
             >
-              PİSTE ÇIK →
+              <span className="h-2 w-2 rounded-full bg-current" />
+              LAN / HOTSPOT
             </button>
+
+            {/* Bottom-Right Quick Launch Actions: OTOBAN directly beside PİSTE ÇIK → */}
+            <div className="absolute right-3 bottom-3 z-20 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onGoToHighway}
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-cyan-400/80 bg-slate-950/80 px-3.5 py-2.5 font-pixel text-[10px] font-bold tracking-wider text-cyan-300 shadow-xl backdrop-blur-md transition-all duration-200 hover:bg-cyan-400 hover:text-slate-950"
+              >
+                OTOBAN
+              </button>
+              <button
+                type="button"
+                onClick={onGoToRace}
+                className="flex items-center gap-2 whitespace-nowrap rounded-xl border border-amber-400/80 bg-slate-950/80 px-4 py-2.5 font-pixel text-[10px] font-bold tracking-wider text-amber-300 shadow-xl backdrop-blur-md transition-all duration-200 hover:bg-amber-400 hover:text-slate-950"
+              >
+                PİSTE ÇIK →
+              </button>
+            </div>
           </>
         )}
       </div>
@@ -1122,7 +983,7 @@ function BottomDockTab({ active, icon, label, onClick }: BottomDockTabProps) {
     <button
       type="button"
       onClick={onClick}
-      className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 font-pixel text-[10px] tracking-wider transition-all duration-200 ${
+      className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 font-pixel text-[10px] tracking-wider transition-all duration-200 ${
         active
           ? 'bg-gradient-to-r from-amber-500 to-amber-400 font-bold text-slate-950 shadow-md shadow-amber-500/25'
           : 'border border-slate-800/90 bg-slate-900/75 text-slate-200 hover:border-amber-400/50 hover:text-amber-200'

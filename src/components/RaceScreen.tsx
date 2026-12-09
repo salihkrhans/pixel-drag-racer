@@ -47,6 +47,8 @@ interface RaceScreenProps {
   car: Car;
   garageCars: Car[];
   defeatedBossIds: string[];
+  initialRaceMode?: RaceModeId;
+  autoOpenLanLobby?: boolean;
   onRaceComplete: (result: RaceSummaryResult) => void;
   onReturnGarage: () => void;
 }
@@ -116,6 +118,8 @@ export function RaceScreen({
   car,
   garageCars,
   defeatedBossIds,
+  initialRaceMode = 'quick',
+  autoOpenLanLobby = false,
   onRaceComplete,
   onReturnGarage,
 }: RaceScreenProps) {
@@ -123,7 +127,9 @@ export function RaceScreen({
   const isTouchDevice = useIsTouchDevice();
   const [raceRunId, setRaceRunId] = useState(0);
   const [setupDrawerOpen, setSetupDrawerOpen] = useState(false);
-  const [lanModalOpen, setLanModalOpen] = useState(false);
+  const [lanModalOpen, setLanModalOpen] = useState<boolean>(() =>
+    Boolean(autoOpenLanLobby && initialRaceMode === 'lan')
+  );
   const [lanRematchVoted, setLanRematchVoted] = useState(false);
   const [summary, setSummary] = useState<RaceSummaryResult | null>(null);
   const [throttlePressed, setThrottlePressed] = useState(false);
@@ -147,7 +153,7 @@ export function RaceScreen({
   }, [lanClient]);
 
   // Phase 4 & 6: Race Mode, Multi-Distance, Track Condition, Boss & 3-Round Tournament
-  const [raceMode, setRaceMode] = useState<RaceModeId>('quick');
+  const [raceMode, setRaceMode] = useState<RaceModeId>(initialRaceMode);
   const [distanceId, setDistanceId] = useState<RaceDistanceId>('quarter');
   const [conditionId, setConditionId] = useState<TrackConditionId>('day-dry');
   const [tournamentRound, setTournamentRound] = useState<1 | 2 | 3>(1);
@@ -745,6 +751,27 @@ export function RaceScreen({
           );
         }
 
+        if (
+          (pCar.ecuTuneStage ?? 0) > 0 &&
+          sim.phase !== 'finished' &&
+          (playerInput.throttle > 0 || sim.playerState.nosActive)
+        ) {
+          const rpmNorm = Math.max(
+            0.3,
+            Math.min(
+              1,
+              (sim.playerState.rpm - 1800) /
+                Math.max(1000, pPerf.effectiveEngine.redlineRpm - 1800)
+            )
+          );
+          renderer.spawnBlackExhaustSmoke(
+            pCar,
+            sim.playerState,
+            'player',
+            sim.playerState.nosActive ? 1.15 : rpmNorm
+          );
+        }
+
         // 3. Step Rival physics (LAN remote snapshot OR AI driver)
         if (raceModeRef.current === 'lan') {
           const remote = remoteTelemetryRef.current;
@@ -1124,13 +1151,14 @@ export function RaceScreen({
                       setLanModalOpen(true);
                     }
                   }}
-                  className={`pixel-btn px-2 py-1 font-pixel text-[10px] ${
+                  className={`pixel-btn inline-flex items-center gap-1.5 whitespace-nowrap px-2 py-1 font-pixel text-[10px] ${
                     raceMode === 'lan'
                       ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                      : 'bg-[#121824] text-slate-300 hover:border-slate-500'
+                      : 'border-cyan-500/50 bg-[#121824] text-cyan-300 hover:border-cyan-400'
                   }`}
                 >
-                  LAN / HOTSPOT
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  <span>LAN / HOTSPOT</span>
                 </button>
               </div>
 

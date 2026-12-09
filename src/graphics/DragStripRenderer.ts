@@ -1,3 +1,5 @@
+import { getEcuTuneSpec } from '../data/ecuTunes';
+import { CAR_BLUEPRINTS } from './carBlueprints';
 import { PixelArtCarRenderer } from './PixelArtCarRenderer';
 import type {
   Car,
@@ -17,6 +19,7 @@ interface SmokeParticle {
   maxAge: number;
   lane: 'player' | 'rival';
   isWaterSpray?: boolean;
+  blackSmokeDensity?: number;
 }
 
 interface FlameParticle {
@@ -88,10 +91,11 @@ export class DragStripRenderer {
     if (intensity <= 0.05) return;
     const count = intensity > 0.65 ? 3 : intensity > 0.3 ? 2 : 1;
     const scale = lane === 'player' ? PLAYER_BASE_SCALE : RIVAL_BASE_SCALE;
+    const bp = CAR_BLUEPRINTS[car.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
     const wheelOffsetPx =
       (car.drivetrain === 'FWD'
-        ? PixelArtCarRenderer.FRONT_WHEEL_X - PixelArtCarRenderer.SPRITE_WIDTH * 0.5
-        : PixelArtCarRenderer.REAR_WHEEL_X - PixelArtCarRenderer.SPRITE_WIDTH * 0.5) * scale;
+        ? bp.frontWheelX - PixelArtCarRenderer.SPRITE_WIDTH * 0.5
+        : bp.rearWheelX - PixelArtCarRenderer.SPRITE_WIDTH * 0.5) * scale;
     const wheelOffsetM = wheelOffsetPx / PIXELS_PER_METER;
     const baseY = lane === 'player' ? PLAYER_GROUND_Y - 5 : RIVAL_GROUND_Y - 4;
 
@@ -108,8 +112,53 @@ export class DragStripRenderer {
       });
     }
 
-    if (this.smokeParticles.length > 200) {
-      this.smokeParticles.splice(0, this.smokeParticles.length - 200);
+    if (this.smokeParticles.length > 240) {
+      this.smokeParticles.splice(0, this.smokeParticles.length - 240);
+    }
+  }
+
+  public spawnBlackExhaustSmoke(
+    car: Car,
+    state: VehicleTelemetryState,
+    lane: 'player' | 'rival',
+    throttleLoad: number
+  ): void {
+    const spec = getEcuTuneSpec(car.ecuTuneStage);
+    if (spec.smokeIntensity <= 0 || throttleLoad <= 0.08) return;
+    // Throttle spawn rate slightly on Stage 1, dense continuous stream on Stage 2/3
+    const spawnChance = Math.min(1, (0.35 + spec.smokeIntensity * 0.72) * throttleLoad);
+    if (Math.random() > spawnChance) return;
+
+    const scale = lane === 'player' ? PLAYER_BASE_SCALE : RIVAL_BASE_SCALE;
+    const bp = CAR_BLUEPRINTS[car.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
+    const exhaustOffsetM =
+      ((bp.exhaustX - PixelArtCarRenderer.SPRITE_WIDTH * 0.5) * scale) /
+      PIXELS_PER_METER;
+    const rideShiftY = Math.round(
+      PixelArtCarRenderer.getRideShiftY(car.visual.rideHeightPx) * scale
+    );
+    const groundY = lane === 'player' ? PLAYER_GROUND_Y : RIVAL_GROUND_Y;
+    const exhaustY =
+      groundY - (PixelArtCarRenderer.GROUND_Y - bp.exhaustY) * scale + rideShiftY;
+
+    const count = spec.smokeIntensity >= 0.9 ? 2 : 1;
+    for (let i = 0; i < count; i++) {
+      this.smokeParticles.push({
+        worldX: state.distanceM + exhaustOffsetM - Math.random() * 0.14,
+        screenY: exhaustY + (Math.random() - 0.5) * 3,
+        vxWorld:
+          state.speedMs * 0.25 - (2.2 + spec.smokeIntensity * 2.8 + Math.random() * 2.2),
+        vyScreen: -5 - Math.random() * 14,
+        size: 5 + spec.smokeIntensity * 5 + Math.random() * 3,
+        age: 0,
+        maxAge: 0.48 + spec.smokeIntensity * 0.36 + Math.random() * 0.2,
+        lane,
+        blackSmokeDensity: spec.smokeIntensity,
+      });
+    }
+
+    if (this.smokeParticles.length > 240) {
+      this.smokeParticles.splice(0, this.smokeParticles.length - 240);
     }
   }
 
@@ -857,7 +906,9 @@ export class DragStripRenderer {
           liveryPixels: frame.rivalCar.liveryPixels,
           wheelAngleRad: frame.rivalState.wheelAngleRad,
           wheelSpinSpeed:
-            frame.rivalState.speedMs / Math.max(0.24, frame.rivalCar.wheelRadiusM),
+            (frame.rivalState.speedMs / Math.max(0.24, frame.rivalCar.wheelRadiusM)) *
+              (1 + frame.rivalState.wheelSlip * 0.75) +
+            frame.rivalState.wheelSlip * 12,
           idleBouncePx: idleBounce,
           elapsedSec: frame.elapsedSec,
         },
@@ -923,7 +974,9 @@ export class DragStripRenderer {
         liveryPixels: frame.playerCar.liveryPixels,
         wheelAngleRad: frame.playerState.wheelAngleRad,
         wheelSpinSpeed:
-          frame.playerState.speedMs / Math.max(0.24, frame.playerCar.wheelRadiusM),
+          (frame.playerState.speedMs / Math.max(0.24, frame.playerCar.wheelRadiusM)) *
+            (1 + frame.playerState.wheelSlip * 0.75) +
+          frame.playerState.wheelSlip * 12,
         idleBouncePx: launchSquat,
         elapsedSec: frame.elapsedSec,
       },
@@ -1041,6 +1094,20 @@ export class DragStripRenderer {
           sz,
           Math.max(2, sz - 1)
         );
+      } else if (p.blackSmokeDensity && p.blackSmokeDensity > 0) {
+        const d = p.blackSmokeDensity;
+        const fade = Math.max(0, (1 - t) * (1 - t * 0.3));
+        const outerR = Math.max(4, p.size * 0.85);
+        const outerAlpha = Math.min(0.84, fade * (0.36 + d * 0.44));
+        const coreAlpha = Math.min(0.92, fade * (0.3 + d * 0.55));
+        ctx.fillStyle = `rgba(26, 30, 38, ${outerAlpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(sx, p.screenY, outerR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(8, 10, 14, ${coreAlpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(sx, p.screenY, outerR * 0.58, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         const alpha = Math.max(0, (1 - t) * 0.7);
         const shade =

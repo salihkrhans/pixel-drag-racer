@@ -8,6 +8,7 @@ import { RaceScreen } from './components/RaceScreen';
 import { RecordsModal } from './components/RecordsModal';
 import { TuningAndDynoScreen } from './components/TuningAndDynoScreen';
 import { CAREER_BOSSES, cloneCarForGarage } from './data/careerBosses';
+import { getEcuTuneSpec } from './data/ecuTunes';
 import {
   calculateCarResaleValue,
   createInitialUsedMarketState,
@@ -31,7 +32,7 @@ import type {
   Car,
   CarVisualConfig,
   DealershipCarListing,
-  GarageThemeId,
+  EcuTuneStage,
   GearboxSpec,
   PaintColorId,
   PartCategory,
@@ -41,14 +42,6 @@ import type {
   ShopPart,
   UsedCarListing,
 } from './types/game';
-
-const NAV_TABS: Array<{ id: ScreenType; label: string }> = [
-  { id: 'garage', label: 'GARAJ' },
-  { id: 'dealership', label: 'GALERİ' },
-  { id: 'race', label: 'YARIŞ' },
-  { id: 'highway', label: 'OTOBAN' },
-  { id: 'tuning', label: 'DYNO' },
-];
 
 const TOTAL_GARAGE_SLOTS =
   1 +
@@ -71,6 +64,7 @@ function withRecalculatedRating(car: Car): Car {
 export default function App() {
   const [player, setPlayer] = useState<PlayerState>(() => loadPlayerState());
   const [activeScreen, setActiveScreen] = useState<ScreenType>('garage');
+  const [raceLaunchMode, setRaceLaunchMode] = useState<'quick' | 'lan'>('quick');
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
@@ -135,13 +129,6 @@ export default function App() {
     setPlayer((prev) => ({
       ...prev,
       soundEnabled: !prev.soundEnabled,
-    }));
-  }, []);
-
-  const handleChangeGarageTheme = useCallback((garageTheme: GarageThemeId) => {
-    setPlayer((prev) => ({
-      ...prev,
-      garageTheme,
     }));
   }, []);
 
@@ -396,6 +383,68 @@ export default function App() {
     }));
   }, []);
 
+  const handleApplyEcuTune = useCallback((stage: EcuTuneStage) => {
+    const spec = getEcuTuneSpec(stage);
+    setPlayer((prev) => {
+      const target = prev.garageCars.find((c) => c.id === prev.activeCarId);
+      if (!target) return prev;
+      const owned = new Set<EcuTuneStage>([
+        0,
+        target.ecuTuneStage ?? 0,
+        ...(target.ownedEcuTuneStages ?? []),
+      ]);
+      const alreadyOwned = owned.has(stage) || spec.price === 0;
+      if (!alreadyOwned && prev.cash < spec.price) {
+        return prev;
+      }
+      owned.add(stage);
+      const nextCash = alreadyOwned ? prev.cash : prev.cash - spec.price;
+      return {
+        ...prev,
+        cash: nextCash,
+        garageCars: prev.garageCars.map((c) =>
+          c.id === prev.activeCarId
+            ? withRecalculatedRating({
+                ...c,
+                ecuTuneStage: stage,
+                ownedEcuTuneStages: Array.from(owned).sort((a, b) => a - b),
+              })
+            : c
+        ),
+      };
+    });
+  }, []);
+
+  const handleGoToRace = useCallback(() => {
+    setRaceLaunchMode('quick');
+    setActiveScreen('race');
+  }, []);
+
+  const handleGoToLanRace = useCallback(() => {
+    setRaceLaunchMode('lan');
+    setActiveScreen('race');
+  }, []);
+
+  const handleReturnToGarage = useCallback(() => {
+    soundEngine.stopEngine();
+    setMenuOpen(false);
+    setRaceLaunchMode('quick');
+    setActiveScreen('garage');
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
   const handleRaceComplete = useCallback((result: RaceSummaryResult) => {
     setPlayer((prev) => {
       const bestEt =
@@ -468,16 +517,21 @@ export default function App() {
 
   return (
     <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#0a0c10] text-slate-100">
-      {/* Compact Single-Row Top Telemetry & Navigation Bar */}
+      {/* Compact Single-Row Top Telemetry Bar */}
       <header className="safe-pt relative z-30 shrink-0 border-b border-[#2a3242] bg-[#0e1118]/95 shadow-[0_4px_18px_rgba(0,0,0,0.6)] backdrop-blur-md">
-        <div className="mx-auto flex h-11 w-full max-w-[1440px] items-center justify-between gap-1.5 px-2 sm:gap-2.5 sm:px-3">
+        <div className="mx-auto flex h-11 w-full max-w-[1440px] items-center justify-between gap-2 px-2 sm:gap-3 sm:px-3">
           {/* Left: Compact Brand + Class Badge + Car Name */}
-          <div className="flex shrink-0 items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-[3px] border border-amber-500/70 bg-amber-500/10 font-pixel-display text-[9px] text-amber-400">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={handleReturnToGarage}
+              title="Garaja Dön"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] border border-amber-500/70 bg-amber-500/10 font-pixel-display text-[9px] text-amber-400 transition-colors hover:border-amber-400 hover:bg-amber-500/20"
+            >
               PD
-            </div>
+            </button>
             <div
-              className={`flex items-center overflow-hidden rounded-[3px] border bg-[#0a0c10] ${badgeTheme.borderClass}`}
+              className={`flex shrink-0 items-center overflow-hidden rounded-[3px] border bg-[#0a0c10] ${badgeTheme.borderClass}`}
             >
               <span
                 className={`px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-950 ${badgeTheme.bgClass}`}
@@ -488,37 +542,10 @@ export default function App() {
                 {activePerf.performanceRating}
               </span>
             </div>
-            <div className="hidden max-w-[160px] truncate font-pixel text-xs text-slate-100 xl:block">
+            <div className="hidden max-w-[180px] truncate font-pixel text-xs text-slate-100 sm:block">
               {activeCar.name}
             </div>
           </div>
-
-          {/* Center: Single-Row Scrollable Navigation Tabs */}
-          <nav
-            aria-label="Ana Menü"
-            className="no-scrollbar flex min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto sm:justify-center"
-          >
-            {NAV_TABS.map((tab) => {
-              const isActive = activeScreen === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveScreen(tab.id);
-                    setMenuOpen(false);
-                  }}
-                  className={`pixel-btn shrink-0 px-2 py-1 font-pixel text-[10px] tracking-wider sm:px-3 sm:text-[11px] ${
-                    isActive
-                      ? 'border-amber-500/90 bg-amber-500/15 text-amber-400'
-                      : 'bg-[#141821] text-slate-300 hover:bg-[#1b212e] hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </nav>
 
           {/* Right: Cash Pill, Controls Modal Button & Compact Menu */}
           <div className="relative flex shrink-0 items-center gap-1.5">
@@ -563,32 +590,53 @@ export default function App() {
                   className="fixed inset-0 z-40"
                   onClick={() => setMenuOpen(false)}
                 />
-                <div className="pixel-panel absolute top-full right-0 z-50 mt-1.5 w-48 space-y-1 p-1.5 shadow-2xl">
+                <div
+                  role="menu"
+                  aria-label="Oyun Menüsü"
+                  className="pixel-panel absolute top-full right-0 z-50 mt-1.5 w-48 space-y-1 p-1.5 shadow-2xl"
+                >
+                  {activeScreen !== 'garage' && (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleReturnToGarage}
+                        className="pixel-btn flex min-h-[36px] w-full items-center justify-between border-amber-400/80 bg-amber-500/15 px-2.5 py-2 text-left font-pixel text-[11px] text-amber-300 hover:border-amber-300 hover:bg-amber-500/25 hover:text-amber-200"
+                      >
+                        <span>GARAJ</span>
+                        <span className="font-mono text-[10px] text-amber-300/80">↩</span>
+                      </button>
+                      <div className="my-1 h-px bg-slate-800/90" />
+                    </>
+                  )}
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setControlsOpen(true);
                       setMenuOpen(false);
                     }}
-                    className="pixel-btn flex w-full items-center justify-between bg-[#141821] px-2.5 py-2 text-left font-pixel text-[11px] text-amber-300 hover:border-amber-400"
+                    className="pixel-btn flex min-h-[36px] w-full items-center justify-between bg-[#141821] px-2.5 py-2 text-left font-pixel text-[11px] text-amber-300 hover:border-amber-400"
                   >
                     <span>KONTROLLER</span>
                     <span className="font-mono text-[10px] text-slate-400">?</span>
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setRecordsOpen(true);
                       setMenuOpen(false);
                     }}
-                    className="pixel-btn flex w-full items-center justify-between bg-[#141821] px-2.5 py-2 text-left font-pixel text-[11px] text-slate-200 hover:border-amber-400"
+                    className="pixel-btn flex min-h-[36px] w-full items-center justify-between bg-[#141821] px-2.5 py-2 text-left font-pixel text-[11px] text-slate-200 hover:border-amber-400"
                   >
                     <span>REKORLAR</span>
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={handleToggleSound}
-                    className={`pixel-btn flex w-full items-center justify-between px-2.5 py-2 text-left font-pixel text-[11px] ${
+                    className={`pixel-btn flex min-h-[36px] w-full items-center justify-between px-2.5 py-2 text-left font-pixel text-[11px] ${
                       player.soundEnabled
                         ? 'border-sky-500/60 bg-sky-950/40 text-sky-300'
                         : 'bg-[#141821] text-slate-400'
@@ -599,11 +647,12 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setResetConfirmOpen(true);
                       setMenuOpen(false);
                     }}
-                    className="pixel-btn flex w-full items-center justify-between bg-[#141821] px-2.5 py-2 text-left font-pixel text-[11px] text-rose-300 hover:border-rose-500/70"
+                    className="pixel-btn flex min-h-[36px] w-full items-center justify-between bg-[#141821] px-2.5 py-2 text-left font-pixel text-[11px] text-rose-300 hover:border-rose-500/70"
                   >
                     <span>KAYIT SIFIRLA</span>
                   </button>
@@ -622,17 +671,16 @@ export default function App() {
             garageCars={player.garageCars}
             totalGarageSlots={TOTAL_GARAGE_SLOTS}
             cash={player.cash}
-            garageTheme={
-              player.garageTheme === 'night-meet' ? 'night-meet' : 'workshop'
-            }
-            onChangeGarageTheme={handleChangeGarageTheme}
             onSelectCar={handleSelectCar}
             onRenameCar={handleRenameCar}
             onSaveLivery={handleSaveLivery}
             onUpdateVisual={handleUpdateCarVisual}
             onBuyPart={handleBuyPart}
             onEquipPart={handleEquipPart}
-            onGoToRace={() => setActiveScreen('race')}
+            onGoToDealership={() => setActiveScreen('dealership')}
+            onGoToRace={handleGoToRace}
+            onGoToLanRace={handleGoToLanRace}
+            onGoToHighway={() => setActiveScreen('highway')}
             onGoToTuning={() => setActiveScreen('tuning')}
           />
         )}
@@ -648,6 +696,7 @@ export default function App() {
             onRefreshUsedMarket={handleRefreshUsedMarket}
             onSellCar={handleSellCar}
             onSelectCarAndGoGarage={handleSelectCarAndGoGarage}
+            onReturnGarage={handleReturnToGarage}
           />
         )}
 
@@ -657,8 +706,10 @@ export default function App() {
             car={activeCar}
             garageCars={player.garageCars}
             defeatedBossIds={player.defeatedBossIds}
+            initialRaceMode={raceLaunchMode}
+            autoOpenLanLobby={raceLaunchMode === 'lan'}
             onRaceComplete={handleRaceComplete}
-            onReturnGarage={() => setActiveScreen('garage')}
+            onReturnGarage={handleReturnToGarage}
           />
         )}
 
@@ -669,8 +720,10 @@ export default function App() {
         {activeScreen === 'tuning' && (
           <TuningAndDynoScreen
             car={activeCar}
+            cash={player.cash}
             onUpdateGearbox={handleUpdateGearbox}
-            onReturnGarage={() => setActiveScreen('garage')}
+            onApplyEcuTune={handleApplyEcuTune}
+            onReturnGarage={handleReturnToGarage}
           />
         )}
       </main>

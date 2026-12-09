@@ -129,12 +129,12 @@ export function ControlsHelpModal({ onClose }: ControlsHelpModalProps) {
           </section>
 
           <section className="pixel-inset space-y-1.5 p-3">
-            <h3 className="font-pixel text-xs text-fuchsia-300">GARAJ &amp; DYNO</h3>
+            <h3 className="font-pixel text-xs text-fuchsia-300">GARAJ &amp; MÜHENDİSLİK</h3>
             <p className="text-[11px] leading-relaxed text-slate-300">
               Garaj ve Mühendislik Laboratuvarında sahnedeki{' '}
               <strong className="text-white">araca, atölye kapısına, lifte ve dyno ekranına</strong>{' '}
-              tıklayarak veya dokunarak parça takabilir, boya/jant/kaplama değiştirebilir ve vites
-              oranlarını test edebilirsin.
+              tıklayarak veya dokunarak parça takabilir, boya/jant/kaplama değiştirebilir, yazılım
+              yükleyebilir ve vites oranlarını test edebilirsin.
             </p>
           </section>
         </div>

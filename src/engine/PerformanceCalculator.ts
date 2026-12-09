@@ -1,7 +1,9 @@
+import { getEcuTuneSpec } from '../data/ecuTunes';
 import { PARTS_BY_ID, STOCK_EQUIPPED_PART_IDS } from '../data/partsCatalog';
 import type {
   Car,
   ComputedCarPerformance,
+  EcuTuneStage,
   EngineSpec,
   EquippedPartIds,
   PaintColorId,
@@ -103,13 +105,16 @@ export function getTierRaceRewards(perfClass: PerformanceClass): {
  */
 export function computeCarPerformance(
   car: Car,
-  overridePartIds?: Partial<EquippedPartIds>
+  overridePartIds?: Partial<EquippedPartIds>,
+  overrideEcuTuneStage?: EcuTuneStage
 ): ComputedCarPerformance {
   const partIds: EquippedPartIds = {
     ...STOCK_EQUIPPED_PART_IDS,
     ...car.equippedPartIds,
     ...overridePartIds,
   };
+  const ecuStage: EcuTuneStage = overrideEcuTuneStage ?? car.ecuTuneStage ?? 0;
+  const ecuSpec = getEcuTuneSpec(ecuStage);
 
   const equippedParts: ShopPart[] = Object.values(partIds)
     .map((id) => PARTS_BY_ID[id])
@@ -170,8 +175,12 @@ export function computeCarPerformance(
         turboSpoolFactor;
     const exhaustMult =
       1 + exhaustPart.torqueGainPct + exhaustPart.highRpmGainPct * highRpmFactor;
+    const ecuMult =
+      1 + ecuSpec.powerGainPct + ecuSpec.highRpmBonusPct * highRpmFactor;
 
-    const torqueNm = Math.round(pt.torqueNm * engineMult * turboMult * exhaustMult);
+    const torqueNm = Math.round(
+      pt.torqueNm * engineMult * turboMult * exhaustMult * ecuMult
+    );
     return { rpm: scaledRpm, torqueNm };
   });
 
@@ -198,7 +207,8 @@ export function computeCarPerformance(
   const isAllStock =
     enginePart.tierIndex === 0 &&
     turboPart.tierIndex === 0 &&
-    exhaustPart.tierIndex === 0;
+    exhaustPart.tierIndex === 0 &&
+    ecuStage === 0;
   const peakHorsepowerBg = isAllStock ? baseEngine.peakHorsepower : Math.round(peakBg);
 
   const totalWeightKg = Math.max(760, Math.round(car.weightKg + weightDeltaKg));

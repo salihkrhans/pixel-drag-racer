@@ -290,7 +290,6 @@ export function createInitialPlayerState(): PlayerState {
     ],
     defeatedBossIds: [],
     soundEnabled: true,
-    garageTheme: 'workshop',
     stats: {
       racesRun: 0,
       wins: 0,

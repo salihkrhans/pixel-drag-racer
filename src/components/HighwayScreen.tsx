@@ -678,7 +678,8 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
             (desiredDist - sim.rivalState.distanceM) * Math.min(1, dt * 3.5);
           sim.rivalState.speedMs = sim.playerState.speedMs;
           sim.rivalState.wheelAngleRad =
-            (sim.rivalState.wheelAngleRad + (sim.rivalState.speedMs / 0.305) * dt) %
+            (sim.rivalState.wheelAngleRad +
+              (sim.rivalState.speedMs / Math.max(0.24, sim.rivalCar?.wheelRadiusM ?? 0.305)) * dt) %
             (Math.PI * 2);
 
           // Keep rival in a clean adjacent lane if player steers toward it
@@ -695,7 +696,8 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
           sim.rivalState.distanceM = sim.playerState.distanceM;
           sim.rivalState.speedMs = sim.playerState.speedMs;
           sim.rivalState.wheelAngleRad =
-            (sim.rivalState.wheelAngleRad + (sim.rivalState.speedMs / 0.305) * dt) %
+            (sim.rivalState.wheelAngleRad +
+              (sim.rivalState.speedMs / Math.max(0.24, sim.rivalCar?.wheelRadiusM ?? 0.305)) * dt) %
             (Math.PI * 2);
 
           if (sim.rollCountdownSec <= 0) {

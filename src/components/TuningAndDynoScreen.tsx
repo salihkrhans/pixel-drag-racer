@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from '../audio/SoundEngine';
+import { ECU_TUNE_STAGES, getEcuTuneSpec } from '../data/ecuTunes';
 import { DEFAULT_FINAL_DRIVE, DEFAULT_GEAR_RATIOS } from '../data/starterData';
 import { interpolateEngineTorque } from '../engine/DragPhysicsEngine';
 import { GameLoop } from '../engine/GameLoop';
@@ -10,16 +11,34 @@ import {
 } from '../engine/PerformanceCalculator';
 import { CAR_BLUEPRINTS } from '../graphics/carBlueprints';
 import { PixelArtCarRenderer, type CarRenderState } from '../graphics/PixelArtCarRenderer';
-import { DRIVETRAIN_LABELS_TR, type Car, type GearboxSpec } from '../types/game';
+import {
+  DRIVETRAIN_LABELS_TR,
+  type Car,
+  type EcuTuneStage,
+  type GearboxSpec,
+} from '../types/game';
 
 interface TuningAndDynoScreenProps {
   car: Car;
+  cash: number;
   onUpdateGearbox: (patch: Partial<GearboxSpec>) => void;
+  onApplyEcuTune: (stage: EcuTuneStage) => void;
   onReturnGarage: () => void;
 }
 
-type LabStation = 'none' | 'dyno' | 'gearbox';
+type LabStation = 'none' | 'dyno' | 'gearbox' | 'ecu';
 type LabHoverTarget = 'dyno' | 'gearbox' | 'lift' | null;
+
+interface LabSmokePuff {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  age: number;
+  maxAge: number;
+  density: number;
+}
 
 interface RectBox {
   x: number;
@@ -146,10 +165,33 @@ interface DynoSamplePoint {
 
 export function TuningAndDynoScreen({
   car,
+  cash,
   onUpdateGearbox,
+  onApplyEcuTune,
   onReturnGarage,
 }: TuningAndDynoScreenProps) {
   const perf = useMemo(() => computeCarPerformance(car), [car]);
+  const stockEcuPerf = useMemo(
+    () => computeCarPerformance(car, undefined, 0),
+    [car]
+  );
+  const ecuProjections = useMemo(
+    () =>
+      ECU_TUNE_STAGES.map((spec) => {
+        const projected = computeCarPerformance(car, undefined, spec.stage);
+        return {
+          spec,
+          peakBg: projected.peakHorsepowerBg,
+          peakNm: projected.peakTorqueNm,
+          deltaBgFromStock: projected.peakHorsepowerBg - stockEcuPerf.peakHorsepowerBg,
+          deltaNmFromStock: projected.peakTorqueNm - stockEcuPerf.peakTorqueNm,
+        };
+      }),
+    [car, stockEcuPerf.peakHorsepowerBg, stockEcuPerf.peakTorqueNm]
+  );
+  const activeEcuStage: EcuTuneStage = car.ecuTuneStage ?? 0;
+  const activeEcuSpec = getEcuTuneSpec(activeEcuStage);
+  const ownedEcuStages = car.ownedEcuTuneStages ?? [0];
   const classTheme = getClassBadgeTheme(perf.performanceClass);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -199,6 +241,9 @@ export function TuningAndDynoScreen({
     wheelSpinSpeed: 0,
     rollerAngleRad: 0,
     flameTimerSec: 0,
+    revTestTimerSec: 0,
+    smokeSpawnAccumSec: 0,
+    smokeParticles: [] as LabSmokePuff[],
     carCenterX: LAB_CENTER_X_IDLE,
     entryElapsedSec: 0,
     lastEntryOffsetX: -LAB_ENTRY_DISTANCE_PX,
@@ -231,6 +276,18 @@ export function TuningAndDynoScreen({
   const handleToggleLift = () => {
     if (dynoRunning) return;
     setLiftRaised((prev) => !prev);
+  };
+
+  const handleTriggerRevTest = () => {
+    soundEngine.unlock();
+    const sim = labSimRef.current;
+    sim.revTestTimerSec = 1.6;
+    if ((sim.car.ecuTuneStage ?? 0) >= 2) {
+      sim.flameTimerSec = Math.max(sim.flameTimerSec, 0.16);
+      soundEngine.playExhaustBackfire();
+    } else if (sim.perf.maxBoostPsi > 0) {
+      soundEngine.playTurboBov(Math.max(8, sim.perf.maxBoostPsi * 0.6));
+    }
   };
 
   const handleStartDynoPull = () => {
@@ -329,6 +386,84 @@ export function TuningAndDynoScreen({
 
         if (sim.flameTimerSec > 0) {
           sim.flameTimerSec = Math.max(0, sim.flameTimerSec - dt);
+        }
+        if (sim.revTestTimerSec > 0) {
+          sim.revTestTimerSec = Math.max(0, sim.revTestTimerSec - dt);
+        }
+
+        // Update existing progressive black exhaust smoke particles
+        for (let i = sim.smokeParticles.length - 1; i >= 0; i--) {
+          const p = sim.smokeParticles[i];
+          p.age += dt;
+          if (p.age >= p.maxAge) {
+            sim.smokeParticles.splice(i, 1);
+            continue;
+          }
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= 0.96;
+          p.vy -= 14 * dt;
+          p.radius += dt * (10 + p.density * 14);
+        }
+
+        // Emit progressive black exhaust smoke during dyno pull or ECU rev test
+        const ecuSpec = getEcuTuneSpec(sim.car.ecuTuneStage);
+        const exhaustLoad = sim.running
+          ? 0.45 + 0.55 * Math.min(1, sim.pullTimeSec / DYNO_PULL_DURATION_SEC)
+          : sim.revTestTimerSec > 0
+            ? Math.min(1, 0.35 + (sim.revTestTimerSec / 1.6) * 0.65)
+            : 0;
+        if (ecuSpec.smokeIntensity > 0 && exhaustLoad > 0.05) {
+          const rateHz = 14 + ecuSpec.smokeIntensity * 28;
+          sim.smokeSpawnAccumSec += dt * rateHz;
+          const entryRaw = Math.max(
+            0,
+            Math.min(1, sim.entryElapsedSec / LAB_ENTRY_DURATION_SEC)
+          );
+          const entryOffX = Math.round(
+            -LAB_ENTRY_DISTANCE_PX * (1 - (1 - Math.pow(1 - entryRaw, 3)))
+          );
+          const lpVal = Math.max(0, Math.min(1, sim.liftProgress));
+          const liftH = Math.round(lpVal * lpVal * (3 - 2 * lpVal) * HYDRAULIC_LIFT_MAX_PX);
+          const scaledCarW = PixelArtCarRenderer.SPRITE_WIDTH * LAB_CAR_SCALE;
+          const carDestX = Math.round(sim.carCenterX + entryOffX - scaledCarW / 2);
+          const carDestY =
+            Math.round(LAB_FLOOR_Y - PixelArtCarRenderer.GROUND_Y * LAB_CAR_SCALE) - liftH;
+          const rideShiftY = Math.round(
+            PixelArtCarRenderer.getRideShiftY(
+              sim.car.visual.rideHeightPx + lpVal * 1.2
+            ) * LAB_CAR_SCALE
+          );
+          const tipX = Math.round(
+            carDestX +
+              (sim.perf.visualUpgrades.hasTitaniumExhaust
+                ? bp.exhaustX - 10
+                : bp.exhaustX) *
+                LAB_CAR_SCALE
+          );
+          const tipY = Math.round(carDestY + bp.exhaustY * LAB_CAR_SCALE + rideShiftY);
+
+          while (sim.smokeSpawnAccumSec >= 1) {
+            sim.smokeSpawnAccumSec -= 1;
+            const puffCount = ecuSpec.smokeIntensity >= 0.9 ? 2 : 1;
+            for (let k = 0; k < puffCount; k++) {
+              sim.smokeParticles.push({
+                x: tipX - 6 - Math.random() * 8,
+                y: tipY + (Math.random() - 0.5) * 6,
+                vx: -(95 + ecuSpec.smokeIntensity * 90 + Math.random() * 60) * exhaustLoad,
+                vy: -8 - Math.random() * 18,
+                radius: 6 + ecuSpec.smokeIntensity * 6 + Math.random() * 4,
+                age: 0,
+                maxAge: 0.65 + ecuSpec.smokeIntensity * 0.45 + Math.random() * 0.25,
+                density: ecuSpec.smokeIntensity,
+              });
+            }
+          }
+          if (sim.smokeParticles.length > 96) {
+            sim.smokeParticles.splice(0, sim.smokeParticles.length - 96);
+          }
+        } else {
+          sim.smokeSpawnAccumSec = 0;
         }
 
         let currentRpm = eng.idleRpm;
@@ -509,7 +644,7 @@ export function TuningAndDynoScreen({
                 </span>
               </div>
               <span className="mt-0.5 font-mono text-[10px] tracking-widest text-cyan-300/90 uppercase">
-                MÜHENDİSLİK &amp; DYNO LABORATUVARI
+                MÜHENDİSLİK LABORATUVARI
               </span>
             </div>
           </div>
@@ -557,13 +692,13 @@ export function TuningAndDynoScreen({
         )}
 
         {/* Bottom-Center Frosted-Glass Quick Station Dock */}
-        <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-slate-700/60 bg-slate-950/78 px-2.5 py-2 shadow-2xl backdrop-blur-md">
+        <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-2xl border border-slate-700/60 bg-slate-950/78 px-2.5 py-2 shadow-2xl backdrop-blur-md">
           <button
             type="button"
             onClick={() =>
               setActiveStation((prev) => (prev === 'dyno' ? 'none' : 'dyno'))
             }
-            className={`flex items-center gap-2 rounded-xl border px-3.5 py-1.5 font-pixel text-[11px] transition ${
+            className={`flex items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-1.5 font-pixel text-[11px] transition ${
               activeStation === 'dyno'
                 ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.28)]'
                 : 'border-slate-700/80 bg-slate-900/75 text-slate-200 hover:border-cyan-400/70 hover:text-cyan-200'
@@ -578,7 +713,7 @@ export function TuningAndDynoScreen({
             onClick={() =>
               setActiveStation((prev) => (prev === 'gearbox' ? 'none' : 'gearbox'))
             }
-            className={`flex items-center gap-2 rounded-xl border px-3.5 py-1.5 font-pixel text-[11px] transition ${
+            className={`flex items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-1.5 font-pixel text-[11px] transition ${
               activeStation === 'gearbox'
                 ? 'border-amber-400 bg-amber-500/20 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.28)]'
                 : 'border-slate-700/80 bg-slate-900/75 text-slate-200 hover:border-amber-400/70 hover:text-amber-200'
@@ -590,9 +725,24 @@ export function TuningAndDynoScreen({
 
           <button
             type="button"
+            onClick={() =>
+              setActiveStation((prev) => (prev === 'ecu' ? 'none' : 'ecu'))
+            }
+            className={`flex items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-1.5 font-pixel text-[11px] transition ${
+              activeStation === 'ecu'
+                ? 'border-rose-400 bg-rose-500/20 text-rose-200 shadow-[0_0_16px_rgba(244,63,94,0.28)]'
+                : 'border-slate-700/80 bg-slate-900/75 text-slate-200 hover:border-rose-400/70 hover:text-rose-200'
+            }`}
+          >
+            <span className="h-2 w-2 rounded-full bg-rose-400" />
+            <span>YAZILIM</span>
+          </button>
+
+          <button
+            type="button"
             disabled={dynoRunning}
             onClick={handleToggleLift}
-            className={`flex items-center gap-2 rounded-xl border px-3.5 py-1.5 font-pixel text-[11px] transition ${
+            className={`flex items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-1.5 font-pixel text-[11px] transition ${
               dynoRunning
                 ? 'cursor-not-allowed border-slate-800 bg-slate-950/60 text-slate-500'
                 : liftRaised
@@ -844,6 +994,145 @@ export function TuningAndDynoScreen({
                 idleRpm={perf.effectiveEngine.idleRpm}
                 maxChartSpeed={maxChartSpeed}
               />
+            </div>
+          </aside>
+        )}
+
+        {/* FLOATING OVERLAY C: ECU YAZILIM HARİTASI */}
+        {activeStation === 'ecu' && (
+          <aside className="absolute top-16 right-3 bottom-16 z-30 flex w-[430px] max-w-[calc(100%-24px)] flex-col gap-2.5 overflow-y-auto rounded-2xl border border-rose-500/45 bg-slate-950/88 p-3.5 shadow-2xl backdrop-blur-md">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-800/90 pb-2.5">
+              <div>
+                <h2 className="font-pixel text-xs tracking-wide text-rose-300 sm:text-sm">
+                  ECU YAZILIM HARİTASI
+                </h2>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Kademeli yakıt ve ateşleme haritası ile gücü artır; yüksek kademelerde zengin karışım siyah egzoz dumanı üretir.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveStation('none')}
+                className="shrink-0 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 font-pixel text-[10px] text-slate-300 transition hover:border-rose-400/80 hover:text-rose-200"
+              >
+                ✕ KAPAT
+              </button>
+            </div>
+
+            {/* Active Software Summary + Live Smoke Preview Trigger */}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/75 p-2.5">
+              <div className="flex flex-col">
+                <span className="text-[10px] tracking-wider text-slate-400">
+                  AKTİF HARİTA • {activeEcuSpec.labelTr}
+                </span>
+                <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px]">
+                  <span className="font-bold text-amber-300">
+                    {perf.peakHorsepowerBg} BG
+                  </span>
+                  <span className="text-slate-600">|</span>
+                  <span className="font-bold text-sky-300">
+                    {perf.peakTorqueNm} Nm
+                  </span>
+                  <span className="text-slate-600">|</span>
+                  <span className="text-[10px] text-slate-300">
+                    {activeEcuSpec.smokeLabelTr}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleTriggerRevTest}
+                className="shrink-0 rounded-xl border border-rose-400/80 bg-rose-500/20 px-3 py-1.5 font-pixel text-[10px] font-bold text-rose-200 transition hover:bg-rose-500 hover:text-slate-950"
+              >
+                GAZ VER / TEST
+              </button>
+            </div>
+
+            {/* Staged ECU Tune Cards (STOK / YAZILIM 1 / 2 / 3) */}
+            <div className="flex flex-1 flex-col gap-2">
+              {ecuProjections.map(
+                ({ spec, peakBg, peakNm, deltaBgFromStock, deltaNmFromStock }) => {
+                  const isActive = activeEcuStage === spec.stage;
+                  const isOwned = spec.stage === 0 || ownedEcuStages.includes(spec.stage);
+                  const canAfford = cash >= spec.price;
+
+                  return (
+                    <div
+                      key={spec.stage}
+                      className={`flex flex-col gap-1.5 rounded-xl border p-2.5 transition ${
+                        isActive
+                          ? 'border-rose-400/80 bg-rose-950/25 shadow-[0_0_16px_rgba(244,63,94,0.18)]'
+                          : 'border-slate-800 bg-slate-900/75 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-pixel text-[11px] font-bold text-white">
+                            {spec.labelTr}
+                          </span>
+                          <span className="rounded border border-slate-700 bg-slate-950/80 px-1.5 py-0.5 font-mono text-[9px] text-slate-300">
+                            {spec.smokeLabelTr}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[10px] font-bold text-emerald-300">
+                          {isOwned
+                            ? spec.stage === 0
+                              ? 'ÜCRETSİZ'
+                              : 'SAHİPSİN'
+                            : `${spec.price.toLocaleString('tr-TR')} $`}
+                        </span>
+                      </div>
+
+                      <p className="text-[11px] leading-snug text-slate-400">
+                        {spec.subtitleTr}
+                      </p>
+
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <div className="flex items-center gap-2 font-mono text-[10px]">
+                          <span className="text-amber-300">
+                            {peakBg} BG
+                            {deltaBgFromStock > 0 && (
+                              <strong className="ml-1 text-emerald-400">
+                                (+{deltaBgFromStock})
+                              </strong>
+                            )}
+                          </span>
+                          <span className="text-slate-600">•</span>
+                          <span className="text-sky-300">
+                            {peakNm} Nm
+                            {deltaNmFromStock > 0 && (
+                              <strong className="ml-1 text-emerald-400">
+                                (+{deltaNmFromStock})
+                              </strong>
+                            )}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isActive || (!isOwned && !canAfford)}
+                          onClick={() => onApplyEcuTune(spec.stage)}
+                          className={`rounded-lg border px-2.5 py-1 font-pixel text-[9px] font-bold tracking-wider transition ${
+                            isActive
+                              ? 'cursor-default border-emerald-500/60 bg-emerald-500/20 text-emerald-300'
+                              : isOwned
+                                ? 'border-amber-400/80 bg-amber-500/20 text-amber-200 hover:bg-amber-400 hover:text-slate-950'
+                                : canAfford
+                                  ? 'border-rose-400 bg-rose-500 text-slate-950 hover:bg-rose-400'
+                                  : 'cursor-not-allowed border-slate-800 bg-slate-950/60 text-slate-500'
+                          }`}
+                        >
+                          {isActive
+                            ? 'AKTİF'
+                            : isOwned
+                              ? 'YÜKLE'
+                              : 'SATIN AL & YÜKLE'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+              )}
             </div>
           </aside>
         )}
@@ -1254,6 +1543,8 @@ function renderEngineeringLab(
     wheelSpinSpeed: number;
     rollerAngleRad: number;
     flameTimerSec: number;
+    revTestTimerSec: number;
+    smokeParticles: LabSmokePuff[];
     carCenterX: number;
     entryElapsedSec: number;
     liftProgress: number;
@@ -1442,7 +1733,11 @@ function renderEngineeringLab(
 
   // Soft vertical mirror floor reflection on the polished white lab pad
   const idleBounce =
-    (sim.running ? Math.sin(elapsedSec * 60) * 1.1 : 0) + entrySettleBouncePx;
+    (sim.running
+      ? Math.sin(elapsedSec * 60) * 1.1
+      : sim.revTestTimerSec > 0
+        ? Math.sin(elapsedSec * 52) * 0.9
+        : 0) + entrySettleBouncePx;
   const carRenderState: CarRenderState = {
     visual: {
       ...sim.car.visual,
@@ -1520,6 +1815,28 @@ function renderEngineeringLab(
       ctx.fillRect(px - 12, padY - 4, 24, 5);
       ctx.fillStyle = '#64748b';
       ctx.fillRect(px - 10, padY + 1, 20, 3);
+    }
+    ctx.restore();
+  }
+
+  // Progressive dark/black ECU tune exhaust smoke plumes trailing behind exhaust tip
+  if (sim.smokeParticles.length > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    for (const p of sim.smokeParticles) {
+      const t = Math.max(0, Math.min(1, p.age / p.maxAge));
+      const fade = (1 - t) * (1 - t * 0.35);
+      const outerAlpha = Math.min(0.86, fade * (0.38 + p.density * 0.44));
+      const coreAlpha = Math.min(0.92, fade * (0.28 + p.density * 0.56));
+      const outerGrad = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.radius);
+      outerGrad.addColorStop(0, `rgba(12, 14, 18, ${coreAlpha.toFixed(3)})`);
+      outerGrad.addColorStop(0.55, `rgba(28, 32, 39, ${outerAlpha.toFixed(3)})`);
+      outerGrad.addColorStop(1, 'rgba(35, 40, 48, 0)');
+      ctx.fillStyle = outerGrad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }

@@ -1,6 +1,6 @@
 export type ScreenType = 'garage' | 'dealership' | 'race' | 'highway' | 'tuning';
 
-export type GarageThemeId = 'workshop' | 'night-meet';
+export type EcuTuneStage = 0 | 1 | 2 | 3;
 
 export type PerformanceClass = 'F' | 'E' | 'D' | 'C' | 'B' | 'A' | 'S' | 'R2' | 'X';
 
@@ -256,6 +256,10 @@ export interface Car {
   gearbox: GearboxSpec;
   equippedPartIds: EquippedPartIds;
   ownedPartIds: string[];
+  /** Active staged ECU software tune level (0 = stock, 1..3 = progressive software maps) */
+  ecuTuneStage?: EcuTuneStage;
+  /** Unlocked ECU software tune stages owned on this car */
+  ownedEcuTuneStages?: EcuTuneStage[];
   visual: CarVisualConfig;
   /** Optional base market value in $ for accurate resale & trade-in appraisals */
   baseValue?: number;
@@ -294,7 +298,6 @@ export interface PlayerState {
   garageCars: Car[];
   defeatedBossIds: string[];
   soundEnabled: boolean;
-  garageTheme?: GarageThemeId;
   stats: PlayerStats;
   usedMarket?: UsedMarketState;
 }

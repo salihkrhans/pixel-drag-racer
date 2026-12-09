@@ -48,6 +48,7 @@ interface DealershipScreenProps {
   onRefreshUsedMarket: () => void;
   onSellCar: (carId: string) => void;
   onSelectCarAndGoGarage: (carId: string) => void;
+  onReturnGarage: () => void;
 }
 
 let sharedThumbRenderer: PixelArtCarRenderer | null = null;
@@ -119,6 +120,7 @@ export function DealershipScreen({
   onRefreshUsedMarket,
   onSellCar,
   onSelectCarAndGoGarage,
+  onReturnGarage,
 }: DealershipScreenProps) {
   const [activeTab, setActiveTab] = useState<DealershipTabId>('new');
   const [brandFilter, setBrandFilter] = useState<BrandFilterId>('ALL');
@@ -415,6 +417,13 @@ export function DealershipScreen({
         <header className="relative z-20 flex shrink-0 flex-col gap-1.5 border-b border-slate-700/60 bg-slate-950/75 px-3 py-2 backdrop-blur-md">
           {/* Centered Pill Tabs Row + Contextual Stock Controls */}
           <div className="relative flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={onReturnGarage}
+              className="rounded-full border border-slate-700/80 bg-slate-900/85 px-3.5 py-2 font-pixel text-[10px] tracking-wider text-slate-200 transition-all hover:border-amber-400/70 hover:text-amber-300 lg:absolute lg:left-0"
+            >
+              &lt; GARAJ
+            </button>
             <div className="flex flex-wrap items-center justify-center gap-2">
               {(
                 [

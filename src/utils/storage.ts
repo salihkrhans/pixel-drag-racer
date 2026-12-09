@@ -2,7 +2,7 @@ import { createInitialUsedMarketState } from '../data/dealershipCars';
 import { STOCK_EQUIPPED_PART_IDS } from '../data/partsCatalog';
 import { createInitialPlayerState, STARTER_CAR } from '../data/starterData';
 import { PixelArtCarRenderer } from '../graphics/PixelArtCarRenderer';
-import type { Car, PlayerState, UsedMarketState } from '../types/game';
+import type { Car, EcuTuneStage, PlayerState, UsedMarketState } from '../types/game';
 
 export const SAVE_STORAGE_KEY = 'pixel_drag_racer_save_v1';
 
@@ -56,6 +56,18 @@ function sanitizeCar(raw: Partial<Car> & { installedParts?: unknown }): Car {
       ? 'civic-fd2'
       : (restRaw.bodyStyle ?? fallback.bodyStyle);
 
+  const rawEcuStage = restRaw.ecuTuneStage;
+  const ecuTuneStage: EcuTuneStage =
+    rawEcuStage === 1 || rawEcuStage === 2 || rawEcuStage === 3 ? rawEcuStage : 0;
+  const rawOwnedEcu = Array.isArray(restRaw.ownedEcuTuneStages)
+    ? restRaw.ownedEcuTuneStages.filter(
+        (s): s is EcuTuneStage => s === 0 || s === 1 || s === 2 || s === 3
+      )
+    : [];
+  const ownedEcuTuneStages: EcuTuneStage[] = Array.from(
+    new Set<EcuTuneStage>([0, ecuTuneStage, ...rawOwnedEcu])
+  ).sort((a, b) => a - b);
+
   return {
     ...fallback,
     ...restRaw,
@@ -82,6 +94,8 @@ function sanitizeCar(raw: Partial<Car> & { installedParts?: unknown }): Car {
           new Set([...Object.values(STOCK_EQUIPPED_PART_IDS), ...restRaw.ownedPartIds])
         )
       : [...Object.values(STOCK_EQUIPPED_PART_IDS)],
+    ecuTuneStage,
+    ownedEcuTuneStages,
     visual: {
       ...fallback.visual,
       ...(restRaw.visual ?? {}),
@@ -140,7 +154,14 @@ export function loadPlayerState(): PlayerState {
 
     const parsed = JSON.parse(rawJson) as Partial<PlayerState> & {
       garage?: Partial<Car>[];
+      garageTheme?: unknown;
+      nightMeet?: unknown;
+      nightMeetHistory?: unknown;
     };
+    // Strip retired legacy Night Meet fields silently on load
+    void parsed.garageTheme;
+    void parsed.nightMeet;
+    void parsed.nightMeetHistory;
 
     const rawCars = Array.isArray(parsed.garageCars)
       ? parsed.garageCars
@@ -174,11 +195,6 @@ export function loadPlayerState(): PlayerState {
         : [],
       soundEnabled:
         typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
-      garageTheme:
-        parsed.garageTheme === 'workshop' ||
-        parsed.garageTheme === 'night-meet'
-          ? parsed.garageTheme
-          : 'workshop',
       stats: {
         racesRun: Number(parsed.stats?.racesRun) || 0,
         wins: Number(parsed.stats?.wins) || 0,

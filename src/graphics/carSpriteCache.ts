@@ -14,6 +14,8 @@ export interface SpriteManifestEntry {
   frontWheelX: number;
   wheelY: number;
   wheelRadius: number;
+  /** Calibrated alloy rim radius divided by outer tire radius (0.56..0.74) */
+  innerRimRatio?: number;
 }
 
 type RgbTuple = [number, number, number];
@@ -55,7 +57,7 @@ export function preloadSpriteManifestOnce(): void {
   if (manifestLoadStarted || typeof window === 'undefined') return;
   manifestLoadStarted = true;
 
-  fetch('./sprites/cars/manifest.json')
+  fetch('./sprites/cars/manifest.json?v=4', { cache: 'no-cache' })
     .then((res) => (res.ok ? res.json() : null))
     .then((manifest: Record<string, SpriteManifestEntry> | null) => {
       if (!manifest || typeof manifest !== 'object') return;
@@ -65,9 +67,16 @@ export function preloadSpriteManifestOnce(): void {
 
         const img = new Image();
         img.decoding = 'async';
-        img.onload = () => {
+        const onReady = () => {
           spriteImageCache.set(entry.modelId, img);
           notifySpriteListeners();
+        };
+        img.onload = () => {
+          if (typeof img.decode === 'function') {
+            img.decode().then(onReady, onReady);
+          } else {
+            onReady();
+          }
         };
         img.src = entry.spritePath;
       }

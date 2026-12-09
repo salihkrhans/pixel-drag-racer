@@ -65,4 +65,21 @@ describe('PerformanceCalculator', () => {
     expect(rivalPerf.performanceClass).toBe(playerPerf.performanceClass);
     expect(rivalCar.visual.paintColorId).not.toBe(STARTER_CAR.visual.paintColorId);
   });
+
+  it('progressively increases peak BG and Nm across ECU software stages 0..3', () => {
+    const stock = computeCarPerformance(STARTER_CAR);
+    const stage0 = computeCarPerformance(STARTER_CAR, undefined, 0);
+    const stage1 = computeCarPerformance(STARTER_CAR, undefined, 1);
+    const stage2 = computeCarPerformance(STARTER_CAR, undefined, 2);
+    const stage3 = computeCarPerformance(STARTER_CAR, undefined, 3);
+
+    expect(stage0.peakHorsepowerBg).toBe(stock.peakHorsepowerBg);
+    expect(stage0.peakTorqueNm).toBe(stock.peakTorqueNm);
+    expect(stage1.peakHorsepowerBg).toBeGreaterThan(stage0.peakHorsepowerBg);
+    expect(stage2.peakHorsepowerBg).toBeGreaterThan(stage1.peakHorsepowerBg);
+    expect(stage3.peakHorsepowerBg).toBeGreaterThan(stage2.peakHorsepowerBg);
+    expect(stage1.peakTorqueNm).toBeGreaterThan(stage0.peakTorqueNm);
+    expect(stage2.peakTorqueNm).toBeGreaterThan(stage1.peakTorqueNm);
+    expect(stage3.peakTorqueNm).toBeGreaterThan(stage2.peakTorqueNm);
+  });
 });
