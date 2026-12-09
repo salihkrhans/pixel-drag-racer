@@ -106,6 +106,10 @@ export interface PhysicsStepContext {
   allowForwardMotion: boolean;
   raceDistanceM?: number;
   surfaceGripMultiplier?: number;
+  /** Multiplier for aerodynamic drag (< 1.0 when drafting in slipstream) */
+  aeroDragMultiplier?: number;
+  /** Enables gear-dependent highway engine braking on coasting */
+  highwayEngineBraking?: boolean;
 }
 
 export interface PhysicsStepEvents {
@@ -235,7 +239,8 @@ export function shiftVehicleGear(
   state.gear = targetGear;
 
   if (prevGear >= 1 && targetGear >= 1) {
-    state.shiftTimerSec = car.gearbox.shiftTimeMs / 1000;
+    const shiftMs = perf?.effectiveShiftTimeMs ?? car.gearbox.shiftTimeMs;
+    state.shiftTimerSec = shiftMs / 1000;
     // Brief turbo blow-off pressure drop between shifts
     state.boostPsi *= 0.45;
   }
@@ -475,7 +480,11 @@ export function stepVehiclePhysics(
       : rawTorqueNm * effectiveThrottle;
 
     const engineBrakeTorqueNm =
-      effectiveThrottle < 0.05 && state.speedMs > 1 ? -22 : 0;
+      effectiveThrottle < 0.05 && state.speedMs > 1
+        ? ctx.highwayEngineBraking && state.speedMs > 2.5
+          ? -(22 + Math.max(0, 6 - state.gear) * 9)
+          : -22
+        : 0;
 
     // Drivetrain physics (FWD / RWD / AWD):
     // - AWD: Superior off-the-line launch traction (+26% grip below 110 km/h), slight 4% high-speed parasitic loss
@@ -490,9 +499,10 @@ export function stepVehiclePhysics(
           : 1.0;
 
     const netEngineTorqueNm = engineTorqueNm + engineBrakeTorqueNm;
+    const effDrivetrain =
+      perf?.effectiveDrivetrainEfficiency ?? gearbox.drivetrainEfficiency;
     const requestedWheelForceN =
-      ((netEngineTorqueNm * totalRatio * gearbox.drivetrainEfficiency) /
-        car.wheelRadiusM) *
+      ((netEngineTorqueNm * totalRatio * effDrivetrain) / car.wheelRadiusM) *
       drivetrainTopEndMult;
 
     const gripFactor = computeTireGripFactor(state.tireTempC, idealMinC, idealMaxC);
@@ -567,7 +577,8 @@ export function stepVehiclePhysics(
     car.dragCoefficient *
     car.frontalAreaM2 *
     state.speedMs *
-    state.speedMs;
+    state.speedMs *
+    (ctx.aeroDragMultiplier ?? 1.0);
 
   const rollingResistN =
     state.speedMs > 0.05 ? ROLLING_RESISTANCE_COEFF * totalWeightKg * GRAVITY_MS2 : 0;

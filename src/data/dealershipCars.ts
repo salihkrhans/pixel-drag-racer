@@ -1515,7 +1515,9 @@ export function calculateCarResaleValue(car: Car): CarResaleAppraisal {
   const baseValue = estimateBaseCarValue(car);
   let partsValue = 0;
   for (const partId of Object.values(car.equippedPartIds)) {
-    partsValue += PARTS_PRICE_MAP[partId] ?? 0;
+    if (partId) {
+      partsValue += PARTS_PRICE_MAP[partId] ?? 0;
+    }
   }
   const resaleValue = Math.max(500, Math.round(baseValue * 0.65 + partsValue * 0.5));
   return {

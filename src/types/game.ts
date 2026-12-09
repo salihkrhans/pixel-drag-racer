@@ -48,6 +48,28 @@ export type CarBrand =
 
 export type UsedCarConditionId = 'clean-import' | 'daily-driver' | 'project-shell';
 
+export type UsedPartConditionId = 'like-new' | 'used-good' | 'track-worn';
+
+export interface UsedPartListing {
+  id: string;
+  partId: string;
+  conditionId: UsedPartConditionId;
+  conditionLabelTr: string;
+  conditionPct: number;
+  efficiencyFactor: number;
+  discountPct: number;
+  originalPrice: number;
+  price: number;
+  mileageKm: number;
+  sellerTagTr: string;
+}
+
+export interface UsedPartsMarketState {
+  listings: UsedPartListing[];
+  racesUntilRefresh: number;
+  generationSeed: number;
+}
+
 export const DRIVETRAIN_LABELS_TR: Record<DrivetrainType, string> = {
   FWD: 'Önden Çekiş (FWD)',
   RWD: 'Arkadan İtiş (RWD)',
@@ -64,7 +86,53 @@ export type PaintColorId =
 
 export type WheelStyleId = 'te37-6spoke' | 'bbs-mesh' | 'deep-5spoke';
 
-export type PartCategory = 'engine' | 'turbo' | 'exhaust' | 'tires' | 'weight' | 'nos';
+export type CorePartCategory =
+  | 'engine'
+  | 'turbo'
+  | 'exhaust'
+  | 'tires'
+  | 'weight'
+  | 'nos';
+
+export type ExtendedPartCategory =
+  | 'intake'
+  | 'ecu'
+  | 'catalytic'
+  | 'transmission'
+  | 'drivetrain'
+  | 'suspension'
+  | 'brakes';
+
+export type PartCategory = CorePartCategory | ExtendedPartCategory;
+
+export type GtTuningTierId =
+  | 'sports'
+  | 'club-sports'
+  | 'semi-racing'
+  | 'racing'
+  | 'extreme'
+  | 'ultimate';
+
+export type PartVisualKind =
+  | 'ecu'
+  | 'air-filter'
+  | 'intake'
+  | 'intercooler'
+  | 'exhaust'
+  | 'catalytic'
+  | 'turbo'
+  | 'engine'
+  | 'camshaft'
+  | 'pistons'
+  | 'transmission'
+  | 'flywheel'
+  | 'clutch'
+  | 'driveshaft'
+  | 'suspension'
+  | 'brakes'
+  | 'tires'
+  | 'weight'
+  | 'nos';
 
 export type RaceDistanceId = 'quarter' | 'half' | 'mile';
 
@@ -195,9 +263,18 @@ export interface ShopPart {
     carbonHood?: boolean;
     carbonWing?: boolean;
   };
+  /** Gran Turismo 7 tuning shop tier assignment */
+  gtTier?: GtTuningTierId;
+  /** Hardware illustration archetype used in the GT7 tuning shop */
+  visualKind?: PartVisualKind;
+  /** Shift duration delta in milliseconds (negative = faster gear shifts) */
+  shiftTimeDeltaMs?: number;
+  /** Drivetrain mechanical efficiency bonus (e.g. +0.025) */
+  drivetrainEffBonus?: number;
 }
 
-export type EquippedPartIds = Record<PartCategory, string>;
+export type EquippedPartIds = Record<CorePartCategory, string> &
+  Partial<Record<ExtendedPartCategory, string>>;
 
 export interface CarVisualUpgrades {
   intercoolerSize: 'none' | 'medium' | 'large';
@@ -236,6 +313,8 @@ export interface ComputedCarPerformance {
   performanceRating: number;
   performanceClass: PerformanceClass;
   visualUpgrades: CarVisualUpgrades;
+  effectiveShiftTimeMs?: number;
+  effectiveDrivetrainEfficiency?: number;
 }
 
 export interface Car {
@@ -260,6 +339,8 @@ export interface Car {
   ecuTuneStage?: EcuTuneStage;
   /** Unlocked ECU software tune stages owned on this car */
   ownedEcuTuneStages?: EcuTuneStage[];
+  /** Per-part condition percentage (60..100). Omitted parts default to 100% factory new. */
+  partConditions?: Record<string, number>;
   visual: CarVisualConfig;
   /** Optional base market value in $ for accurate resale & trade-in appraisals */
   baseValue?: number;
@@ -300,6 +381,7 @@ export interface PlayerState {
   soundEnabled: boolean;
   stats: PlayerStats;
   usedMarket?: UsedMarketState;
+  usedPartsMarket?: UsedPartsMarketState;
 }
 
 // --- Phase 2, 3 & 4: Drag Racing Types ---

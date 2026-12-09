@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { PARTS_BY_ID } from '../data/partsCatalog';
+import {
+  GT_TUNING_TIERS,
+  PARTS_BY_ID,
+  getPartsByGtTier,
+} from '../data/partsCatalog';
 import { STARTER_CAR } from '../data/starterData';
 import {
   classifyPerformanceRating,
@@ -81,5 +85,34 @@ describe('PerformanceCalculator', () => {
     expect(stage1.peakTorqueNm).toBeGreaterThan(stage0.peakTorqueNm);
     expect(stage2.peakTorqueNm).toBeGreaterThan(stage1.peakTorqueNm);
     expect(stage3.peakTorqueNm).toBeGreaterThan(stage2.peakTorqueNm);
+  });
+
+  it('populates all 6 GT7 tuning tiers and applies extended intake/ecu/transmission/brakes stats', () => {
+    for (const tier of GT_TUNING_TIERS) {
+      expect(getPartsByGtTier(tier.id).length).toBeGreaterThanOrEqual(6);
+    }
+
+    const basePerf = computeCarPerformance(STARTER_CAR);
+    const gtBuild = computeCarPerformance(STARTER_CAR, {
+      intake: 'intake-carbon-plenum',
+      ecu: 'ecu-racing-full',
+      catalytic: 'cat-racing',
+      transmission: 'trans-pro-drag',
+      drivetrain: 'drive-carbon-shaft',
+      suspension: 'susp-full-custom',
+      brakes: 'brake-carbon-ceramic',
+    });
+
+    expect(gtBuild.peakHorsepowerBg).toBeGreaterThan(basePerf.peakHorsepowerBg);
+    expect(gtBuild.peakTorqueNm).toBeGreaterThan(basePerf.peakTorqueNm);
+    expect(gtBuild.totalWeightKg).toBeLessThan(basePerf.totalWeightKg);
+    expect(gtBuild.tireGripMu).toBeGreaterThan(basePerf.tireGripMu);
+    expect(gtBuild.visualUpgrades.intercoolerSize).toBe('large');
+    expect(gtBuild.effectiveShiftTimeMs).toBeLessThan(
+      basePerf.effectiveShiftTimeMs ?? STARTER_CAR.gearbox.shiftTimeMs
+    );
+    expect(gtBuild.effectiveDrivetrainEfficiency).toBeGreaterThan(
+      basePerf.effectiveDrivetrainEfficiency ?? STARTER_CAR.gearbox.drivetrainEfficiency
+    );
   });
 });

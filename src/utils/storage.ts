@@ -1,8 +1,20 @@
 import { createInitialUsedMarketState } from '../data/dealershipCars';
-import { STOCK_EQUIPPED_PART_IDS } from '../data/partsCatalog';
+import { PARTS_BY_ID, STOCK_EQUIPPED_PART_IDS } from '../data/partsCatalog';
 import { createInitialPlayerState, STARTER_CAR } from '../data/starterData';
+import {
+  conditionPctToEfficiency,
+  createInitialUsedPartsMarketState,
+} from '../data/usedPartsMarket';
 import { PixelArtCarRenderer } from '../graphics/PixelArtCarRenderer';
-import type { Car, EcuTuneStage, PlayerState, UsedMarketState } from '../types/game';
+import type {
+  Car,
+  EcuTuneStage,
+  EquippedPartIds,
+  PartCategory,
+  PlayerState,
+  UsedMarketState,
+  UsedPartsMarketState,
+} from '../types/game';
 
 export const SAVE_STORAGE_KEY = 'pixel_drag_racer_save_v1';
 
@@ -68,6 +80,56 @@ function sanitizeCar(raw: Partial<Car> & { installedParts?: unknown }): Car {
     new Set<EcuTuneStage>([0, ecuTuneStage, ...rawOwnedEcu])
   ).sort((a, b) => a - b);
 
+  let partConditions: Record<string, number> | undefined;
+  if (
+    restRaw.partConditions &&
+    typeof restRaw.partConditions === 'object' &&
+    !Array.isArray(restRaw.partConditions)
+  ) {
+    const cleanedCond: Record<string, number> = {};
+    let count = 0;
+    for (const [pid, pct] of Object.entries(restRaw.partConditions)) {
+      if (PARTS_BY_ID[pid] && typeof pct === 'number' && Number.isFinite(pct)) {
+        const clamped = Math.round(Math.max(60, Math.min(100, pct)));
+        if (clamped < 100) {
+          cleanedCond[pid] = clamped;
+          count++;
+        }
+      }
+    }
+    if (count > 0) {
+      partConditions = cleanedCond;
+    }
+  }
+
+  const rawEquipped = (
+    restRaw.equippedPartIds && typeof restRaw.equippedPartIds === 'object'
+      ? restRaw.equippedPartIds
+      : {}
+  ) as Record<string, unknown>;
+  const equippedPartIds: EquippedPartIds = { ...STOCK_EQUIPPED_PART_IDS };
+  for (const cat of Object.keys(STOCK_EQUIPPED_PART_IDS) as PartCategory[]) {
+    const candidateId = rawEquipped[cat];
+    if (
+      typeof candidateId === 'string' &&
+      PARTS_BY_ID[candidateId] &&
+      PARTS_BY_ID[candidateId].category === cat
+    ) {
+      equippedPartIds[cat] = candidateId;
+    }
+  }
+
+  const ownedPartIds = Array.isArray(restRaw.ownedPartIds)
+    ? Array.from(
+        new Set([
+          ...Object.values(STOCK_EQUIPPED_PART_IDS),
+          ...restRaw.ownedPartIds.filter(
+            (id): id is string => typeof id === 'string' && Boolean(PARTS_BY_ID[id])
+          ),
+        ])
+      )
+    : [...Object.values(STOCK_EQUIPPED_PART_IDS)];
+
   return {
     ...fallback,
     ...restRaw,
@@ -85,17 +147,11 @@ function sanitizeCar(raw: Partial<Car> & { installedParts?: unknown }): Car {
       ...(restRaw.gearbox ?? {}),
       gearRatios: validRatios,
     },
-    equippedPartIds: {
-      ...STOCK_EQUIPPED_PART_IDS,
-      ...(restRaw.equippedPartIds ?? {}),
-    },
-    ownedPartIds: Array.isArray(restRaw.ownedPartIds)
-      ? Array.from(
-          new Set([...Object.values(STOCK_EQUIPPED_PART_IDS), ...restRaw.ownedPartIds])
-        )
-      : [...Object.values(STOCK_EQUIPPED_PART_IDS)],
+    equippedPartIds,
+    ownedPartIds,
     ecuTuneStage,
     ownedEcuTuneStages,
+    partConditions,
     visual: {
       ...fallback.visual,
       ...(restRaw.visual ?? {}),
@@ -137,6 +193,48 @@ function sanitizeUsedMarket(raw: unknown): UsedMarketState {
   };
 }
 
+function sanitizeUsedPartsMarket(raw: unknown): UsedPartsMarketState {
+  if (!raw || typeof raw !== 'object') {
+    return createInitialUsedPartsMarketState(1);
+  }
+  const candidate = raw as Partial<UsedPartsMarketState>;
+  const seed =
+    typeof candidate.generationSeed === 'number' &&
+    Number.isFinite(candidate.generationSeed)
+      ? Math.max(1, Math.floor(candidate.generationSeed))
+      : 1;
+  const racesUntilRefresh =
+    typeof candidate.racesUntilRefresh === 'number' &&
+    Number.isFinite(candidate.racesUntilRefresh)
+      ? Math.max(1, Math.min(3, Math.floor(candidate.racesUntilRefresh)))
+      : 3;
+  if (!Array.isArray(candidate.listings)) {
+    return createInitialUsedPartsMarketState(seed);
+  }
+  const listings = candidate.listings
+    .filter(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        typeof item.partId === 'string' &&
+        Boolean(PARTS_BY_ID[item.partId])
+    )
+    .map((item) => {
+      const pct = Math.max(60, Math.min(99, Math.round(Number(item.conditionPct) || 78)));
+      return {
+        ...item,
+        conditionPct: pct,
+        efficiencyFactor: conditionPctToEfficiency(pct),
+        price: Math.max(100, Math.round(Number(item.price) || 250)),
+      };
+    });
+  return {
+    listings,
+    racesUntilRefresh,
+    generationSeed: seed,
+  };
+}
+
 /**
  * Loads PlayerState safely from localStorage under versioned key `pixel_drag_racer_save_v1`.
  * Falls back cleanly to createInitialPlayerState() if no save exists or data is invalid.
@@ -149,6 +247,7 @@ export function loadPlayerState(): PlayerState {
       return {
         ...initial,
         usedMarket: createInitialUsedMarketState(1),
+        usedPartsMarket: createInitialUsedPartsMarketState(1),
       };
     }
 
@@ -173,6 +272,7 @@ export function loadPlayerState(): PlayerState {
       return {
         ...initial,
         usedMarket: createInitialUsedMarketState(1),
+        usedPartsMarket: createInitialUsedPartsMarketState(1),
       };
     }
 
@@ -206,11 +306,13 @@ export function loadPlayerState(): PlayerState {
         tournamentsWon: Number(parsed.stats?.tournamentsWon) || 0,
       },
       usedMarket: sanitizeUsedMarket(parsed.usedMarket),
+      usedPartsMarket: sanitizeUsedPartsMarket(parsed.usedPartsMarket),
     };
   } catch {
     return {
       ...initial,
       usedMarket: createInitialUsedMarketState(1),
+      usedPartsMarket: createInitialUsedPartsMarketState(1),
     };
   }
 }

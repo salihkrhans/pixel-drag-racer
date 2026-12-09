@@ -19,6 +19,8 @@ export type FactoryWingStyle =
   | 's15-specr'
   | 'whale-tail';
 
+export type HeadlightTone = 'halogen' | 'xenon';
+
 export type HeadlightDesign =
   | 'jdm-crystal'
   | 'sleek-projector'
@@ -57,6 +59,17 @@ export interface CarBlueprint {
   wingY: number;
   /** Suppress trunk-mounted carbon GT wings on hatchbacks and commercial vans */
   suppressTrunkWing?: boolean;
+  /** Calibrated headlight lens center & glass height in 960x324 HD sprite coordinates */
+  headlightX: number;
+  headlightY: number;
+  headlightH: number;
+  /** Warm halogen amber-white for classics/commuters or crisp xenon cool-white for modern sport cars */
+  headlightTone: HeadlightTone;
+  /** Calibrated rear taillight lens box in 960x324 HD sprite coordinates */
+  taillightX: number;
+  taillightY: number;
+  taillightW: number;
+  taillightH: number;
   /** Rearmost and frontmost painted body X coordinates in 320x108 sprite space */
   rearX: number;
   frontX: number;
@@ -158,6 +171,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 246,
     wingX: 157,
     wingY: 118,
+    headlightX: 820,
+    headlightY: 190,
+    headlightH: 16,
+    headlightTone: 'halogen',
+    taillightX: 136,
+    taillightY: 159,
+    taillightW: 28,
+    taillightH: 18,
     rearX: 16,
     frontX: 304,
     upperProfile: [
@@ -214,6 +235,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     wingX: 188,
     wingY: 99,
     suppressTrunkWing: true,
+    headlightX: 790,
+    headlightY: 190,
+    headlightH: 16,
+    headlightTone: 'halogen',
+    taillightX: 170,
+    taillightY: 162,
+    taillightW: 32,
+    taillightH: 18,
     rearX: 22,
     frontX: 298,
     upperProfile: [
@@ -267,6 +296,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 238,
     wingX: 124,
     wingY: 122,
+    headlightX: 862,
+    headlightY: 178,
+    headlightH: 14,
+    headlightTone: 'xenon',
+    taillightX: 86,
+    taillightY: 153,
+    taillightW: 30,
+    taillightH: 22,
     rearX: 15,
     frontX: 306,
     upperProfile: [
@@ -321,6 +358,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 238,
     wingX: 124,
     wingY: 122,
+    headlightX: 862,
+    headlightY: 178,
+    headlightH: 14,
+    headlightTone: 'xenon',
+    taillightX: 86,
+    taillightY: 153,
+    taillightW: 30,
+    taillightH: 22,
     rearX: 15,
     frontX: 307,
     upperProfile: [
@@ -375,6 +420,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 252,
     wingX: 144,
     wingY: 116,
+    headlightX: 832,
+    headlightY: 176,
+    headlightH: 18,
+    headlightTone: 'xenon',
+    taillightX: 105,
+    taillightY: 148,
+    taillightW: 11,
+    taillightH: 16,
     rearX: 14,
     frontX: 308,
     upperProfile: [
@@ -430,6 +483,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 252,
     wingX: 148,
     wingY: 120,
+    headlightX: 834,
+    headlightY: 182,
+    headlightH: 16,
+    headlightTone: 'xenon',
+    taillightX: 104,
+    taillightY: 162,
+    taillightW: 14,
+    taillightH: 26,
     rearX: 16,
     frontX: 305,
     upperProfile: [
@@ -485,6 +546,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 252,
     wingX: 148,
     wingY: 120,
+    headlightX: 834,
+    headlightY: 182,
+    headlightH: 16,
+    headlightTone: 'xenon',
+    taillightX: 104,
+    taillightY: 162,
+    taillightW: 14,
+    taillightH: 26,
     rearX: 15,
     frontX: 307,
     upperProfile: [
@@ -540,6 +609,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 235,
     wingX: 158,
     wingY: 132,
+    headlightX: 833,
+    headlightY: 186,
+    headlightH: 18,
+    headlightTone: 'halogen',
+    taillightX: 118,
+    taillightY: 171,
+    taillightW: 12,
+    taillightH: 24,
     rearX: 17,
     frontX: 302,
     upperProfile: [
@@ -595,6 +672,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 248,
     wingX: 146,
     wingY: 120,
+    headlightX: 846,
+    headlightY: 186,
+    headlightH: 18,
+    headlightTone: 'xenon',
+    taillightX: 116,
+    taillightY: 164,
+    taillightW: 26,
+    taillightH: 20,
     rearX: 16,
     frontX: 306,
     upperProfile: [
@@ -650,6 +735,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 236,
     wingX: 154,
     wingY: 124,
+    headlightX: 813,
+    headlightY: 174,
+    headlightH: 34,
+    headlightTone: 'halogen',
+    taillightX: 134,
+    taillightY: 196,
+    taillightW: 24,
+    taillightH: 12,
     rearX: 18,
     frontX: 302,
     upperProfile: [
@@ -705,6 +798,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 223,
     wingX: 146,
     wingY: 138,
+    headlightX: 844,
+    headlightY: 186,
+    headlightH: 20,
+    headlightTone: 'halogen',
+    taillightX: 117,
+    taillightY: 169,
+    taillightW: 22,
+    taillightH: 28,
     rearX: 15,
     frontX: 307,
     upperProfile: [
@@ -759,6 +860,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 226,
     wingX: 106,
     wingY: 136,
+    headlightX: 909,
+    headlightY: 176,
+    headlightH: 18,
+    headlightTone: 'halogen',
+    taillightX: 44,
+    taillightY: 170,
+    taillightW: 7,
+    taillightH: 16,
     rearX: 13,
     frontX: 310,
     upperProfile: [
@@ -818,6 +927,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 252,
     wingX: 126,
     wingY: 122,
+    headlightX: 868,
+    headlightY: 191,
+    headlightH: 14,
+    headlightTone: 'xenon',
+    taillightX: 86,
+    taillightY: 151,
+    taillightW: 24,
+    taillightH: 20,
     rearX: 16,
     frontX: 307,
     upperProfile: [
@@ -872,6 +989,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 247,
     wingX: 182,
     wingY: 124,
+    headlightX: 798,
+    headlightY: 190,
+    headlightH: 18,
+    headlightTone: 'xenon',
+    taillightX: 152,
+    taillightY: 172,
+    taillightW: 22,
+    taillightH: 22,
     rearX: 15,
     frontX: 306,
     upperProfile: [
@@ -928,6 +1053,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 254,
     wingX: 104,
     wingY: 114,
+    headlightX: 890,
+    headlightY: 199,
+    headlightH: 11,
+    headlightTone: 'xenon',
+    taillightX: 60,
+    taillightY: 143,
+    taillightW: 12,
+    taillightH: 16,
     rearX: 13,
     frontX: 309,
     upperProfile: [
@@ -984,6 +1117,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     wingX: 205,
     wingY: 98,
     suppressTrunkWing: true,
+    headlightX: 778,
+    headlightY: 190,
+    headlightH: 20,
+    headlightTone: 'halogen',
+    taillightX: 177,
+    taillightY: 184,
+    taillightW: 16,
+    taillightH: 26,
     rearX: 54,
     frontX: 265,
     upperProfile: [
@@ -1034,6 +1175,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     wingX: 213,
     wingY: 58,
     suppressTrunkWing: true,
+    headlightX: 742,
+    headlightY: 176,
+    headlightH: 26,
+    headlightTone: 'halogen',
+    taillightX: 190,
+    taillightY: 160,
+    taillightW: 14,
+    taillightH: 48,
     rearX: 57,
     frontX: 262,
     upperProfile: [
@@ -1083,6 +1232,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 236,
     wingX: 176,
     wingY: 118,
+    headlightX: 804,
+    headlightY: 180,
+    headlightH: 20,
+    headlightTone: 'halogen',
+    taillightX: 154,
+    taillightY: 150,
+    taillightW: 36,
+    taillightH: 18,
     rearX: 42,
     frontX: 278,
     upperProfile: [
@@ -1136,6 +1293,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     wingX: 208,
     wingY: 49,
     suppressTrunkWing: true,
+    headlightX: 768,
+    headlightY: 186,
+    headlightH: 24,
+    headlightTone: 'halogen',
+    taillightX: 183,
+    taillightY: 188,
+    taillightW: 13,
+    taillightH: 52,
     rearX: 55,
     frontX: 264,
     upperProfile: [
@@ -1186,6 +1351,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     wingX: 203,
     wingY: 113,
     suppressTrunkWing: true,
+    headlightX: 760,
+    headlightY: 180,
+    headlightH: 26,
+    headlightTone: 'xenon',
+    taillightX: 194,
+    taillightY: 150,
+    taillightW: 24,
+    taillightH: 26,
     rearX: 54,
     frontX: 266,
     upperProfile: [
@@ -1235,6 +1408,14 @@ export const CAR_BLUEPRINTS: Record<CarBodyStyle, CarBlueprint> = {
     intercoolerY: 246,
     wingX: 156,
     wingY: 118,
+    headlightX: 816,
+    headlightY: 186,
+    headlightH: 18,
+    headlightTone: 'xenon',
+    taillightX: 128,
+    taillightY: 152,
+    taillightW: 24,
+    taillightH: 26,
     rearX: 34,
     frontX: 286,
     upperProfile: [

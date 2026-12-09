@@ -115,5 +115,109 @@ describe('storage persistence & sanitization', () => {
     expect(car1?.ownedEcuTuneStages).toEqual([0, 2]);
     expect(car2?.ecuTuneStage).toBe(0);
     expect(car2?.ownedEcuTuneStages).toEqual([0]);
+    expect(car1?.equippedPartIds.intake).toBe('intake-stock');
+    expect(car1?.equippedPartIds.transmission).toBe('trans-stock');
+    expect(car1?.equippedPartIds.brakes).toBe('brake-stock');
+  });
+
+  it('sanitizes and round-trips partConditions and usedPartsMarket state', () => {
+    const dirtySave = {
+      profileName: 'TUNER',
+      cash: 31000,
+      activeCarId: 'car-used-1',
+      garageCars: [
+        {
+          id: 'car-used-1',
+          ownedPartIds: ['turbo-twin-16psi', 'ecu-sport', 'exh-titanium-straight'],
+          partConditions: {
+            'turbo-twin-16psi': 72,
+            'ecu-sport': 100,
+            'exh-titanium-straight': 40,
+            'ghost-part': 75,
+          },
+        },
+      ],
+      usedPartsMarket: {
+        listings: [
+          {
+            id: 'up-1-0-turbo-twin-16psi',
+            partId: 'turbo-twin-16psi',
+            conditionId: 'track-worn',
+            conditionLabelTr: 'PİST ÇIKMASI',
+            conditionPct: 68,
+            efficiencyFactor: 0.904,
+            discountPct: 50,
+            originalPrice: 12000,
+            price: 6000,
+            mileageKm: 52000,
+            sellerTagTr: 'Maslak Sanayi',
+          },
+          {
+            id: 'bad-listing',
+            partId: 'non-existent-part',
+            conditionPct: 70,
+            discountPct: 40,
+            price: 500,
+          },
+        ],
+        racesUntilRefresh: 2,
+        generationSeed: 4,
+      },
+    };
+    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(dirtySave));
+
+    const loaded = loadPlayerState();
+    const car = loaded.garageCars.find((c) => c.id === 'car-used-1');
+    expect(car?.partConditions).toEqual({
+      'turbo-twin-16psi': 72,
+      'exh-titanium-straight': 60,
+    });
+    expect(loaded.usedPartsMarket?.generationSeed).toBe(4);
+    expect(loaded.usedPartsMarket?.racesUntilRefresh).toBe(2);
+    expect(loaded.usedPartsMarket?.listings).toHaveLength(1);
+    expect(loaded.usedPartsMarket?.listings[0]?.partId).toBe('turbo-twin-16psi');
+
+    savePlayerState(loaded);
+    const reloaded = loadPlayerState();
+    expect(reloaded.garageCars[0]?.partConditions).toEqual({
+      'turbo-twin-16psi': 72,
+      'exh-titanium-straight': 60,
+    });
+    expect(reloaded.usedPartsMarket?.listings[0]?.price).toBe(6000);
+  });
+
+  it('falls back removed visual-pass part IDs cleanly to factory stock', () => {
+    const oldSave = {
+      profileName: 'TUNER',
+      cash: 15000,
+      activeCarId: 'car-old-parts',
+      garageCars: [
+        {
+          id: 'car-old-parts',
+          equippedPartIds: {
+            tires: 'tire-rally',
+            exhaust: 'exh-drag-side-exit',
+            turbo: 'turbo-supercharger-18psi',
+          },
+          ownedPartIds: [
+            'tire-rally',
+            'exh-drag-side-exit',
+            'turbo-supercharger-18psi',
+            'ecu-sport',
+          ],
+        },
+      ],
+    };
+    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(oldSave));
+
+    const loaded = loadPlayerState();
+    const car = loaded.garageCars.find((c) => c.id === 'car-old-parts');
+    expect(car?.equippedPartIds.tires).toBe('tire-street');
+    expect(car?.equippedPartIds.exhaust).toBe('exh-stock');
+    expect(car?.equippedPartIds.turbo).toBe('turbo-none');
+    expect(car?.ownedPartIds).toContain('ecu-sport');
+    expect(car?.ownedPartIds).not.toContain('tire-rally');
+    expect(car?.ownedPartIds).not.toContain('exh-drag-side-exit');
+    expect(car?.ownedPartIds).not.toContain('turbo-supercharger-18psi');
   });
 });

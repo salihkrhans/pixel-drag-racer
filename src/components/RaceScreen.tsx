@@ -49,6 +49,7 @@ interface RaceScreenProps {
   defeatedBossIds: string[];
   initialRaceMode?: RaceModeId;
   autoOpenLanLobby?: boolean;
+  lanOpenRequestId?: number;
   onRaceComplete: (result: RaceSummaryResult) => void;
   onReturnGarage: () => void;
 }
@@ -120,6 +121,7 @@ export function RaceScreen({
   defeatedBossIds,
   initialRaceMode = 'quick',
   autoOpenLanLobby = false,
+  lanOpenRequestId = 0,
   onRaceComplete,
   onReturnGarage,
 }: RaceScreenProps) {
@@ -154,6 +156,14 @@ export function RaceScreen({
 
   // Phase 4 & 6: Race Mode, Multi-Distance, Track Condition, Boss & 3-Round Tournament
   const [raceMode, setRaceMode] = useState<RaceModeId>(initialRaceMode);
+
+  useEffect(() => {
+    if (lanOpenRequestId > 0) {
+      setRaceMode('lan');
+      setSetupDrawerOpen(false);
+      setLanModalOpen(true);
+    }
+  }, [lanOpenRequestId]);
   const [distanceId, setDistanceId] = useState<RaceDistanceId>('quarter');
   const [conditionId, setConditionId] = useState<TrackConditionId>('day-dry');
   const [tournamentRound, setTournamentRound] = useState<1 | 2 | 3>(1);

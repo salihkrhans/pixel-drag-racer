@@ -1,11 +1,27 @@
 import { getEcuTuneSpec } from '../data/ecuTunes';
-import { CAR_BLUEPRINTS } from './carBlueprints';
+import {
+  BRIDGE_JOINT_SPACING_M,
+  HIGHWAY_LANE_GROUND_Y,
+  HIGHWAY_PIXELS_PER_METER,
+  lerpHighwayLaneScale,
+  lerpHighwayLaneY,
+  type TrafficCarEntity,
+} from '../engine/HighwayPhysics';
+import { CAR_BLUEPRINTS, type CarBlueprint } from './carBlueprints';
+import {
+  drawHeadlightBeamAndRoadWash,
+  drawHeadlightLensBloom,
+  drawTaillightLensGlow,
+  drawTaillightRoadAndMist,
+} from './headlightRenderer';
 import { PixelArtCarRenderer } from './PixelArtCarRenderer';
 import type {
   Car,
   CarVisualUpgrades,
   VehicleTelemetryState,
 } from '../types/game';
+
+export type { TrafficCarEntity } from '../engine/HighwayPhysics';
 
 interface HighwaySmokePuff {
   x: number;
@@ -16,19 +32,6 @@ interface HighwaySmokePuff {
   age: number;
   maxAge: number;
   density: number;
-}
-
-export type TrafficVehicleKind = 'sedan' | 'hatch' | 'van';
-
-export interface TrafficCarEntity {
-  id: number;
-  lane: number; // 0 (top), 1 (mid), 2 (bottom)
-  distanceM: number;
-  speedMs: number;
-  colorHex: string;
-  roofHex: string;
-  kind: TrafficVehicleKind;
-  nearMissAwarded: boolean;
 }
 
 export interface HighwayFloatingPopup {
@@ -52,17 +55,32 @@ export interface HighwayRenderFrame {
   playerCar: Car;
   playerUpgrades: CarVisualUpgrades;
   playerState: VehicleTelemetryState;
+  /** Dynamic speed look-ahead screen anchor X (shifted left at higher speeds) */
+  playerAnchorX: number;
   /** Continuous lateral position across the 3-lane highway (-0.18..2.18) */
   playerLateralY: number;
   /** Subtle heading tilt angle in radians (±3°..±4°) proportional to lateralVelocity */
   playerTiltRad: number;
+  /** Wheel-locked chassis squat/dive pitch in radians */
+  playerPitchRad: number;
+  /** True while braking pedal is actively depressed */
+  playerIsBraking: boolean;
+  /** High-speed chassis micro-vibration + bridge joint suspension hop (px) */
+  playerVibrationY: number;
+  /** Subtle near-miss Doppler camera shake X/Y (scene units) */
+  screenShakeX: number;
+  screenShakeY: number;
   /** Active turn signal side while steering */
   turnSignal: 'up' | 'down' | null;
+  /** Aerodynamic slipstream intensity (0..1) and lead vehicle coordinates */
+  slipstreamFactor: number;
+  slipstreamLeadDistanceM: number | null;
+  slipstreamLeadLane: number | null;
   /** Orange guardrail scrape sparks when brushing top/bottom barriers */
   sparks: GuardrailSpark[];
   /** Invulnerability blink timer after traffic collision */
   collisionBlinkSec: number;
-  /** Headlight flash timer when calling out a rolling race */
+  /** Headlight flash timer when flashing high beams (Selektör) */
   headlightFlashSec: number;
   traffic: TrafficCarEntity[];
   rivalCar: Car | null;
@@ -80,27 +98,16 @@ const LOGICAL_WIDTH = 1280;
 const LOGICAL_HEIGHT = 720;
 const BASE_W = 768;
 const SCENE_SCALE = LOGICAL_WIDTH / BASE_W; // exact 5/3 HD scale
-const PIXELS_PER_METER = 42;
+const PIXELS_PER_METER = HIGHWAY_PIXELS_PER_METER;
+const LANE_GROUND_Y = HIGHWAY_LANE_GROUND_Y;
 
-const LANE_GROUND_Y = [282, 344, 404];
-// 960x324 HD car sprites scaled into 768x432 scene units -> crisp 363px..480px on 1280x720 HD canvas
-const LANE_SCALE = [0.68 / 3, 0.79 / 3, 0.9 / 3];
-
-function lerpLaneY(laneFloat: number): number {
-  const clamped = Math.max(-0.22, Math.min(2.22, laneFloat));
-  if (clamped <= 1) {
-    return LANE_GROUND_Y[0] + (LANE_GROUND_Y[1] - LANE_GROUND_Y[0]) * clamped;
-  }
-  return LANE_GROUND_Y[1] + (LANE_GROUND_Y[2] - LANE_GROUND_Y[1]) * (clamped - 1);
-}
-
-function lerpLaneScale(laneFloat: number): number {
-  const clamped = Math.max(-0.22, Math.min(2.22, laneFloat));
-  if (clamped <= 1) {
-    return LANE_SCALE[0] + (LANE_SCALE[1] - LANE_SCALE[0]) * clamped;
-  }
-  return LANE_SCALE[1] + (LANE_SCALE[2] - LANE_SCALE[1]) * (clamped - 1);
-}
+const STOCK_TRAFFIC_UPGRADES: CarVisualUpgrades = {
+  intercoolerSize: 'none',
+  hasTitaniumExhaust: false,
+  exhaustLevel: 0,
+  hasCarbonHood: false,
+  hasCarbonWing: false,
+};
 
 /**
  * 768x432 crisp 32-bit pixel-art Midnight Expressway Renderer
@@ -129,9 +136,15 @@ export class HighwayRenderer {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.scale(SCENE_SCALE, SCENE_SCALE);
+    if (
+      Math.abs(frame.screenShakeX) > 0.05 ||
+      Math.abs(frame.screenShakeY) > 0.05
+    ) {
+      ctx.translate(frame.screenShakeX, frame.screenShakeY);
+    }
 
     const cameraWorldX = frame.playerState.distanceM;
-    const playerAnchorX = 198;
+    const playerAnchorX = frame.playerAnchorX;
     const worldToScreenX = (worldM: number): number =>
       Math.round(playerAnchorX + (worldM - cameraWorldX) * PIXELS_PER_METER);
 
@@ -144,7 +157,7 @@ export class HighwayRenderer {
     // 3. Upper Concrete Jersey Barrier, Tall Sodium Streetlights & Overhead Turkish Gantries
     this.drawUpperExpresswayArchitecture(ctx, cameraWorldX);
 
-    // 4. 3-Lane Fine-Grained Asphalt, Rumble Strips, Streetlight Reflections & 400m Roll Finish
+    // 4. 3-Lane Fine-Grained Asphalt, Bridge Expansion Joints, Reflections & 400m Roll Finish
     this.drawThreeLaneHighway(
       ctx,
       cameraWorldX,
@@ -152,26 +165,19 @@ export class HighwayRenderer {
       frame.rollFinishDistanceM
     );
 
-    // 5. Depth-sorted vehicles (Civilian Traffic, Rolling Rival, Player)
+    // 5. Strict Depth-Sorted Vehicles (Y ascending: upper lanes sit behind lower lanes)
     type DrawItem = { y: number; draw: () => void };
     const drawQueue: DrawItem[] = [];
 
     for (const tc of frame.traffic) {
       const sx = worldToScreenX(tc.distanceM);
-      if (sx < -220 || sx > BASE_W + 220) continue;
-      const gy = LANE_GROUND_Y[tc.lane] ?? LANE_GROUND_Y[1];
-      const sc = (LANE_SCALE[tc.lane] ?? LANE_SCALE[1]) * 3;
+      if (sx < -260 || sx > BASE_W + 260) continue;
+      const gy = lerpHighwayLaneY(tc.visualLane);
+      const sc = lerpHighwayLaneScale(tc.visualLane);
       drawQueue.push({
         y: gy,
         draw: () =>
-          this.drawCivilianTrafficCar(
-            ctx,
-            sx,
-            gy,
-            sc,
-            tc,
-            frame.playerState.speedMs
-          ),
+          this.drawTrafficVehicle(ctx, sx, gy, sc, tc, frame.elapsedSec),
       });
     }
 
@@ -181,21 +187,28 @@ export class HighwayRenderer {
       const rUpgrades = frame.rivalUpgrades;
       const sx = worldToScreenX(rState.distanceM);
       if (sx > -300 && sx < BASE_W + 300) {
-        const gy = lerpLaneY(frame.rivalVisualLane);
-        const sc = lerpLaneScale(frame.rivalVisualLane);
+        const gy = lerpHighwayLaneY(frame.rivalVisualLane);
+        const sc = lerpHighwayLaneScale(frame.rivalVisualLane);
+        const rBp =
+          CAR_BLUEPRINTS[rCar.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
         drawQueue.push({
           y: gy,
           draw: () => {
-            this.drawHeadlightCone(ctx, sx, gy, sc, rCar.visual.rideHeightPx, false, 0);
-            this.drawTaillightTrail(
-              ctx,
-              sx,
-              gy,
-              sc,
-              rCar.visual.rideHeightPx,
-              rState.speedMs
+            const rivalLightParams = {
+              carCenterX: sx,
+              groundY: gy,
+              scale: sc,
+              bp: rBp,
+              rideHeightPx: rCar.visual.rideHeightPx,
+              speedMs: rState.speedMs,
+              isHighBeam: false,
+              elapsedSec: frame.elapsedSec,
+            };
+            drawHeadlightBeamAndRoadWash(ctx, rivalLightParams);
+            drawTaillightRoadAndMist(ctx, rivalLightParams);
+            const dx = Math.round(
+              sx - (PixelArtCarRenderer.SPRITE_WIDTH * sc) / 2
             );
-            const dx = Math.round(sx - (PixelArtCarRenderer.SPRITE_WIDTH * sc) / 2);
             const dy = Math.round(gy - PixelArtCarRenderer.GROUND_Y * sc);
             this.carRenderer.renderTo(
               ctx,
@@ -215,6 +228,8 @@ export class HighwayRenderer {
               },
               sc
             );
+            drawHeadlightLensBloom(ctx, rivalLightParams);
+            drawTaillightLensGlow(ctx, rivalLightParams);
             // Crisp cyan rival chevron indicator
             ctx.fillStyle = '#38bdf8';
             ctx.fillRect(sx - 5, dy + 10, 10, 3);
@@ -224,9 +239,11 @@ export class HighwayRenderer {
       }
     }
 
-    // Player Car with continuous analog lateral Y, heading tilt & turn signals
-    const playerGy = lerpLaneY(frame.playerLateralY);
-    const playerSc = lerpLaneScale(frame.playerLateralY);
+    // Player Car with continuous analog lateral Y, heading tilt, squat/dive & turn signals
+    const playerGy = lerpHighwayLaneY(frame.playerLateralY);
+    const playerSc = lerpHighwayLaneScale(frame.playerLateralY);
+    const playerBp =
+      CAR_BLUEPRINTS[frame.playerCar.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
 
     // Update & emit progressive black ECU exhaust smoke behind player car on highway
     const dt = Math.max(0, Math.min(0.05, frame.elapsedSec - this.lastElapsedSec));
@@ -253,15 +270,15 @@ export class HighwayRenderer {
         ? 1.15
         : Math.max(0.35, Math.min(1, (frame.playerState.rpm - 2600) / 4200));
       this.smokeSpawnAccumSec += dt * (12 + ecuSpec.smokeIntensity * 24) * load;
-      const bp = CAR_BLUEPRINTS[frame.playerCar.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
       const pSpriteW = PixelArtCarRenderer.SPRITE_WIDTH * playerSc;
       const pDx = Math.round(playerAnchorX - pSpriteW / 2);
       const pDy = Math.round(playerGy - PixelArtCarRenderer.GROUND_Y * playerSc);
       const pRideShift = Math.round(
-        PixelArtCarRenderer.getRideShiftY(frame.playerCar.visual.rideHeightPx) * playerSc
+        PixelArtCarRenderer.getRideShiftY(frame.playerCar.visual.rideHeightPx) *
+          playerSc
       );
-      const tipX = pDx + bp.exhaustX * playerSc;
-      const tipY = pDy + bp.exhaustY * playerSc + pRideShift;
+      const tipX = pDx + playerBp.exhaustX * playerSc;
+      const tipY = pDy + playerBp.exhaustY * playerSc + pRideShift;
 
       while (this.smokeSpawnAccumSec >= 1) {
         this.smokeSpawnAccumSec -= 1;
@@ -284,7 +301,7 @@ export class HighwayRenderer {
     }
 
     drawQueue.push({
-      y: playerGy + 0.1,
+      y: playerGy,
       draw: () => {
         // Draw trailing dark/black ECU exhaust smoke behind the player car
         if (this.exhaustSmoke.length > 0) {
@@ -307,23 +324,11 @@ export class HighwayRenderer {
         }
 
         const flashing = frame.headlightFlashSec > 0;
-        this.drawHeadlightCone(
-          ctx,
-          playerAnchorX,
-          playerGy,
-          playerSc,
-          frame.playerCar.visual.rideHeightPx,
-          flashing,
-          frame.playerTiltRad
-        );
-        this.drawTaillightTrail(
-          ctx,
-          playerAnchorX,
-          playerGy,
-          playerSc,
-          frame.playerCar.visual.rideHeightPx,
-          frame.playerState.speedMs
-        );
+        const revBounce =
+          frame.playerState.nosActive || frame.playerState.revLimiterActive
+            ? Math.sin(frame.elapsedSec * 48) * 0.45
+            : 0;
+        const playerIdleBounce = revBounce + frame.playerVibrationY;
 
         const blinkHide =
           frame.collisionBlinkSec > 0 && Math.floor(frame.elapsedSec * 18) % 2 === 0;
@@ -342,6 +347,23 @@ export class HighwayRenderer {
           ctx.translate(-playerAnchorX, -Math.round(playerGy - 26 * (playerSc * 3)));
         }
 
+        const playerLampParams = {
+          carCenterX: playerAnchorX,
+          groundY: playerGy,
+          scale: playerSc,
+          bp: playerBp,
+          rideHeightPx: frame.playerCar.visual.rideHeightPx,
+          idleBouncePx: playerIdleBounce,
+          pitchRad: frame.playerPitchRad,
+          isHighBeam: flashing,
+          isBraking: frame.playerIsBraking,
+          speedMs: frame.playerState.speedMs,
+          elapsedSec: frame.elapsedSec,
+        };
+
+        drawHeadlightBeamAndRoadWash(ctx, playerLampParams);
+        drawTaillightRoadAndMist(ctx, playerLampParams);
+
         this.carRenderer.renderTo(
           ctx,
           dx,
@@ -356,13 +378,26 @@ export class HighwayRenderer {
               (frame.playerState.speedMs / Math.max(0.24, frame.playerCar.wheelRadiusM)) *
                 (1 + frame.playerState.wheelSlip * 0.75) +
               frame.playerState.wheelSlip * 12,
-            idleBouncePx:
-              frame.playerState.nosActive || frame.playerState.revLimiterActive
-                ? Math.sin(frame.elapsedSec * 48) * 0.6
-                : 0,
+            idleBouncePx: playerIdleBounce,
+            chassisPitchRad: frame.playerPitchRad,
             elapsedSec: frame.elapsedSec,
           },
           playerSc
+        );
+
+        drawHeadlightLensBloom(ctx, playerLampParams);
+        drawTaillightLensGlow(ctx, playerLampParams);
+
+        // Warm sodium streetlight specular sweep gliding across roof & hood under lamp posts
+        this.drawStreetlightCarSpecularSweep(
+          ctx,
+          cameraWorldX,
+          playerAnchorX,
+          dx,
+          dy,
+          playerSc,
+          playerBp,
+          frame.playerCar.visual.rideHeightPx
         );
 
         // Automatic blinking amber turn signals on the steering side
@@ -375,6 +410,7 @@ export class HighwayRenderer {
             dx,
             dy,
             playerSc,
+            playerBp,
             frame.playerCar.visual.rideHeightPx,
             frame.turnSignal
           );
@@ -385,6 +421,7 @@ export class HighwayRenderer {
             ctx,
             dx,
             dy,
+            playerBp,
             frame.playerCar.visual.rideHeightPx,
             playerSc,
             true
@@ -394,6 +431,7 @@ export class HighwayRenderer {
             ctx,
             dx,
             dy,
+            playerBp,
             frame.playerCar.visual.rideHeightPx,
             playerSc,
             false
@@ -408,6 +446,23 @@ export class HighwayRenderer {
       item.draw();
     }
 
+    // 5b. Aerodynamic Slipstream Wind Streaks (Hava Koridoru)
+    if (
+      frame.slipstreamFactor > 0.15 &&
+      frame.slipstreamLeadDistanceM !== null &&
+      frame.slipstreamLeadLane !== null
+    ) {
+      this.drawSlipstreamStreaks(
+        ctx,
+        playerAnchorX,
+        playerGy,
+        worldToScreenX(frame.slipstreamLeadDistanceM),
+        lerpHighwayLaneY(frame.slipstreamLeadLane),
+        frame.slipstreamFactor,
+        frame.elapsedSec
+      );
+    }
+
     // 6. Foreground Bottom Concrete Jersey Barrier (overlaps bottom edge cleanly)
     this.drawBottomJerseyBarrier(ctx, cameraWorldX);
 
@@ -420,10 +475,12 @@ export class HighwayRenderer {
       ctx.fillRect(sx, sy, t < 0.4 ? 3 : 2, 2);
     }
 
-    // 8. Approaching Traffic Edge Warning Indicators (`!`) on right side of screen
+    // 8. Approaching Traffic Edge Warning Indicators (`!`) scaled by Time-To-Impact
     this.drawApproachingTrafficIndicators(
       ctx,
       frame.traffic,
+      frame.playerState.distanceM,
+      frame.playerState.speedMs,
       worldToScreenX,
       frame.elapsedSec
     );
@@ -443,10 +500,12 @@ export class HighwayRenderer {
       ctx.fillText(frame.rollCountdownLabel, BASE_W / 2, 112);
     }
 
-    // 10. Floating Near-Miss & Collision Popups
-    for (const pop of frame.popups) {
+    // 10. Floating Near-Miss & Collision Popups (vertically staggered so concurrent popups never overlap)
+    for (let idx = 0; idx < frame.popups.length; idx++) {
+      const pop = frame.popups[idx];
       const t = pop.age / pop.maxAge;
-      const py = Math.round(Math.max(44, playerGy - 94 - t * 34));
+      const stackIdx = frame.popups.length - 1 - idx;
+      const py = Math.round(Math.max(44, playerGy - 94 - t * 34 - stackIdx * 18));
       const alpha = Math.max(0, 1 - t);
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -815,6 +874,21 @@ export class HighwayRenderer {
       ctx.fillRect(gx + 54, 396, 11, 1);
     }
 
+    // Periodic Bridge Expansion Joints (metallic steel plate + rubber seam across asphalt)
+    const firstJointIdx = Math.floor((cameraWorldX - 24) / BRIDGE_JOINT_SPACING_M);
+    const lastJointIdx = firstJointIdx + 3;
+    for (let j = firstJointIdx; j <= lastJointIdx; j++) {
+      if (j <= 0) continue;
+      const jx = worldToScreenX(j * BRIDGE_JOINT_SPACING_M);
+      if (jx < -18 || jx > BASE_W + 18) continue;
+      ctx.fillStyle = '#0c1018';
+      ctx.fillRect(jx - 2, 224, 5, 190);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(jx - 1, 224, 1, 190);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(jx + 1, 224, 1, 190);
+    }
+
     // 400m Rolling Sprint Finish Line painted across all 3 lanes
     if (rollFinishDistanceM !== null) {
       const fx = worldToScreenX(rollFinishDistanceM);
@@ -858,135 +932,181 @@ export class HighwayRenderer {
     }
   }
 
-  private drawCivilianTrafficCar(
+  private drawTrafficVehicle(
     ctx: CanvasRenderingContext2D,
     centerX: number,
     groundY: number,
     scale: number,
     tc: TrafficCarEntity,
-    playerSpeedMs: number
+    elapsedSec: number
   ): void {
-    const w = Math.round((tc.kind === 'van' ? 114 : tc.kind === 'hatch' ? 94 : 104) * scale);
-    const h = Math.round((tc.kind === 'van' ? 42 : 34) * scale);
-    const left = Math.round(centerX - w / 2);
-    const top = Math.round(groundY - h);
+    const bp = CAR_BLUEPRINTS[tc.bodyStyle] ?? CAR_BLUEPRINTS['fiat-linea'];
+    const tiltRad = Math.max(
+      -0.06,
+      Math.min(0.06, tc.laneVelocity * 0.032)
+    );
 
-    // Forward headlight cone on dark asphalt
-    const beamLen = Math.round(74 * scale);
-    ctx.fillStyle = 'rgba(254, 249, 195, 0.11)';
-    ctx.beginPath();
-    ctx.moveTo(left + w, top + Math.round(h * 0.45));
-    ctx.lineTo(left + w + beamLen, top + Math.round(h * 0.25));
-    ctx.lineTo(left + w + beamLen, groundY + 3);
-    ctx.lineTo(left + w, top + Math.round(h * 0.62));
-    ctx.closePath();
-    ctx.fill();
+    ctx.save();
+    if (Math.abs(tiltRad) > 0.002) {
+      const pivotY = Math.round(groundY - 24 * (scale * 3));
+      ctx.translate(centerX, pivotY);
+      ctx.rotate(tiltRad);
+      ctx.translate(-centerX, -pivotY);
+    }
 
-    // Red taillight glow trail streaking behind civilian car
-    const trailLen = Math.round(22 + Math.min(44, Math.abs(playerSpeedMs - tc.speedMs) * 1.1));
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
-    ctx.fillRect(left - trailLen, top + Math.round(h * 0.46), trailLen, 6);
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.1)';
-    ctx.fillRect(left - trailLen - 18, top + Math.round(h * 0.44), 18, 10);
+    const trafficLampParams = {
+      carCenterX: centerX,
+      groundY,
+      scale,
+      bp,
+      rideHeightPx: tc.rideHeightPx,
+      isTraffic: true,
+      isBraking: tc.isBraking,
+      speedMs: tc.speedMs,
+      elapsedSec,
+    };
 
-    // Ground contact shadow
-    ctx.fillStyle = 'rgba(4, 7, 13, 0.76)';
-    ctx.fillRect(left - 3, groundY - 3, w + 6, 6);
+    // Soft Gaussian-feathered volumetric headlight beam & flush 3-layer rear taillight
+    drawHeadlightBeamAndRoadWash(ctx, trafficLampParams);
+    drawTaillightRoadAndMist(ctx, trafficLampParams);
 
-    // Lower body + metallic shoulder crease
-    ctx.fillStyle = '#090b10';
-    ctx.fillRect(left - 1, top + Math.round(h * 0.36), w + 2, Math.round(h * 0.52));
-    ctx.fillStyle = tc.colorHex;
-    ctx.fillRect(left, top + Math.round(h * 0.38), w, Math.round(h * 0.48));
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
-    ctx.fillRect(left + 3, top + Math.round(h * 0.4), w - 6, 2);
+    const spriteW = PixelArtCarRenderer.SPRITE_WIDTH * scale;
+    const dx = Math.round(centerX - spriteW / 2);
+    const dy = Math.round(groundY - PixelArtCarRenderer.GROUND_Y * scale);
 
-    // Cabin roof & smoked windows
-    const cabLeft = left + Math.round(w * (tc.kind === 'van' ? 0.08 : 0.2));
-    const cabW = Math.round(w * (tc.kind === 'van' ? 0.72 : 0.48));
-    ctx.fillStyle = tc.roofHex;
-    ctx.fillRect(cabLeft, top + 3, cabW, Math.round(h * 0.4));
-    ctx.fillStyle = '#0d1422';
-    ctx.fillRect(cabLeft + 5, top + 7, cabW - 10, Math.round(h * 0.28));
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.24)';
-    ctx.fillRect(cabLeft + 7, top + 8, Math.round((cabW - 14) * 0.35), 2);
+    this.carRenderer.renderTo(
+      ctx,
+      dx,
+      dy,
+      {
+        visual: {
+          paintColorId: tc.paintColorId,
+          wheelStyleId: tc.wheelStyleId,
+          caliperColor: tc.caliperColor,
+          rideHeightPx: tc.rideHeightPx,
+          carbonWingEnabled: false,
+          headlightsOn: true,
+        },
+        bodyStyle: tc.bodyStyle,
+        upgrades: STOCK_TRAFFIC_UPGRADES,
+        wheelAngleRad: tc.wheelAngleRad,
+        wheelSpinSpeed: tc.speedMs / Math.max(0.24, tc.wheelRadiusM),
+        elapsedSec,
+      },
+      scale
+    );
 
-    // Crisp taillights & headlights
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(left, top + Math.round(h * 0.46), 4, 6);
-    ctx.fillStyle = '#fca5a5';
-    ctx.fillRect(left + 1, top + Math.round(h * 0.48), 2, 2);
+    drawHeadlightLensBloom(ctx, trafficLampParams);
+    drawTaillightLensGlow(ctx, trafficLampParams);
 
-    ctx.fillStyle = '#fef9c3';
-    ctx.fillRect(left + w - 4, top + Math.round(h * 0.46), 4, 6);
+    // Blinking amber turn signal when preparing or executing a lane change
+    if (tc.turnSignal && Math.floor(elapsedSec * 7.5) % 2 === 0) {
+      this.drawTurnSignals(
+        ctx,
+        dx,
+        dy,
+        scale,
+        bp,
+        tc.rideHeightPx,
+        tc.turnSignal === 'left' ? 'up' : 'down'
+      );
+    }
 
-    // Wheels
-    const wheelR = Math.max(7, Math.round(8.5 * scale));
-    const rwX = left + Math.round(w * 0.2);
-    const fwX = left + Math.round(w * 0.78);
-    for (const wx of [rwX, fwX]) {
-      ctx.fillStyle = '#0b0e14';
-      ctx.fillRect(wx - wheelR, groundY - wheelR * 2 + 2, wheelR * 2, wheelR * 2 - 2);
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(wx - Math.round(wheelR * 0.5), groundY - wheelR - 3, wheelR, wheelR);
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(wx - 2, groundY - wheelR, 4, 4);
+    ctx.restore();
+  }
+
+  private drawStreetlightCarSpecularSweep(
+    ctx: CanvasRenderingContext2D,
+    cameraWorldX: number,
+    playerAnchorX: number,
+    carDrawX: number,
+    carDrawY: number,
+    scale: number,
+    bp: CarBlueprint,
+    rideHeightPx: number
+  ): void {
+    const lampPeriod = 256;
+    const scrollPx = Math.floor(cameraWorldX * PIXELS_PER_METER);
+    const lampOffset = ((scrollPx % lampPeriod) + lampPeriod) % lampPeriod;
+    const shiftY = Math.round(
+      PixelArtCarRenderer.getRideShiftY(rideHeightPx) * scale
+    );
+    const carLeft = carDrawX + bp.rearX * 3 * scale;
+    const carRight = carDrawX + bp.frontX * 3 * scale;
+    const carTop = carDrawY + (bp.wheelY - bp.wheelRadius * 2.15) * scale + shiftY;
+    const carRoofW = Math.max(40, carRight - carLeft);
+
+    for (let x = -lampPeriod; x < BASE_W + lampPeriod; x += lampPeriod) {
+      const lampCenterX = x - lampOffset + 26;
+      const dxFromCenter = lampCenterX - playerAnchorX;
+      if (Math.abs(dxFromCenter) > carRoofW * 0.85) continue;
+
+      const proximity = 1 - Math.abs(dxFromCenter) / (carRoofW * 0.85);
+      const sweepX = Math.max(
+        carLeft + 10 * scale,
+        Math.min(carRight - 14 * scale, playerAnchorX + dxFromCenter * 0.65)
+      );
+      const sweepW = 28 * scale * 3;
+      const sweepGrad = ctx.createLinearGradient(
+        sweepX - sweepW,
+        carTop,
+        sweepX + sweepW,
+        carTop + 26 * scale
+      );
+      const peakAlpha = (proximity * 0.24).toFixed(2);
+      sweepGrad.addColorStop(0, 'rgba(253, 224, 71, 0)');
+      sweepGrad.addColorStop(0.5, `rgba(254, 240, 138, ${peakAlpha})`);
+      sweepGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.fillStyle = sweepGrad;
+      ctx.fillRect(
+        Math.round(sweepX - sweepW),
+        Math.round(carTop),
+        Math.round(sweepW * 2),
+        Math.round(24 * scale * 3)
+      );
+      ctx.restore();
     }
   }
 
-  private drawHeadlightCone(
+  private drawSlipstreamStreaks(
     ctx: CanvasRenderingContext2D,
-    centerX: number,
-    groundY: number,
-    scale: number,
-    rideHeightPx: number,
-    isFlashing: boolean,
-    tiltRad: number
+    playerAnchorX: number,
+    playerGy: number,
+    leadScreenX: number,
+    leadGy: number,
+    factor: number,
+    elapsedSec: number
   ): void {
-    const drawX = Math.round(centerX - (PixelArtCarRenderer.SPRITE_WIDTH * scale) / 2);
-    const drawY = Math.round(groundY - PixelArtCarRenderer.GROUND_Y * scale);
-    const shiftY = Math.round(PixelArtCarRenderer.getRideShiftY(rideHeightPx) * scale);
-    const lampX = Math.round(drawX + PixelArtCarRenderer.HEADLIGHT_X * scale);
-    const lampY = Math.round(drawY + PixelArtCarRenderer.HEADLIGHT_Y * scale + shiftY);
-    const visScale = scale * 3;
-    const beamLen = Math.round((isFlashing ? 290 : 205) * visScale);
-    const tiltOffsetY = Math.round(Math.sin(tiltRad) * beamLen);
+    const startX = Math.min(leadScreenX - 24, playerAnchorX + 165);
+    const endX = playerAnchorX + 22;
+    if (startX <= endX + 12) return;
 
-    ctx.fillStyle = isFlashing
-      ? 'rgba(255, 255, 255, 0.38)'
-      : 'rgba(224, 242, 254, 0.15)';
-    ctx.beginPath();
-    ctx.moveTo(lampX, lampY - 3);
-    ctx.lineTo(
-      lampX + beamLen,
-      lampY - Math.round((isFlashing ? 22 : 12) * visScale) + tiltOffsetY
-    );
-    ctx.lineTo(lampX + beamLen, groundY + Math.round(6 * visScale) + tiltOffsetY);
-    ctx.lineTo(lampX, lampY + 5);
-    ctx.closePath();
-    ctx.fill();
-  }
+    ctx.save();
+    for (let i = 0; i < 4; i++) {
+      const offsetRatio = (i - 1.5) * 8;
+      const y0 = leadGy - 22 + offsetRatio * 0.6;
+      const y1 = playerGy - 20 + offsetRatio * 0.85;
+      const phase = ((elapsedSec * 2.8 + i * 0.24) % 1 + 1) % 1;
+      const sx = startX - (startX - endX) * phase;
+      const sy = y0 + (y1 - y0) * phase;
+      const segLen = Math.min(34, sx - endX);
+      if (segLen <= 4) continue;
 
-  private drawTaillightTrail(
-    ctx: CanvasRenderingContext2D,
-    centerX: number,
-    groundY: number,
-    scale: number,
-    rideHeightPx: number,
-    speedMs: number
-  ): void {
-    if (speedMs < 14) return;
-    const drawX = Math.round(centerX - (PixelArtCarRenderer.SPRITE_WIDTH * scale) / 2);
-    const drawY = Math.round(groundY - PixelArtCarRenderer.GROUND_Y * scale);
-    const shiftY = Math.round(PixelArtCarRenderer.getRideShiftY(rideHeightPx) * scale);
-    const tailX = Math.round(drawX + 54 * scale);
-    const tailY = Math.round(drawY + 162 * scale + shiftY);
-    const len = Math.min(96, Math.round((speedMs - 10) * 1.4));
-
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
-    ctx.fillRect(tailX - len, tailY - 1, len, 5);
-    ctx.fillStyle = 'rgba(248, 113, 113, 0.12)';
-    ctx.fillRect(tailX - len - 24, tailY - 2, 24, 7);
+      const alpha = (0.16 + factor * 0.28) * Math.sin(phase * Math.PI);
+      ctx.strokeStyle =
+        i % 2 === 0
+          ? `rgba(186, 230, 253, ${alpha.toFixed(2)})`
+          : `rgba(255, 255, 255, ${(alpha * 0.8).toFixed(2)})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - segLen, sy + (y1 - y0) * 0.08);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawTurnSignals(
@@ -994,68 +1114,90 @@ export class HighwayRenderer {
     carDrawX: number,
     carDrawY: number,
     scale: number,
+    bp: CarBlueprint,
     rideHeightPx: number,
     direction: 'up' | 'down'
   ): void {
-    const shiftY = Math.round(PixelArtCarRenderer.getRideShiftY(rideHeightPx) * scale);
+    const shiftY = Math.round(
+      PixelArtCarRenderer.getRideShiftY(rideHeightPx) * scale
+    );
     const yBias = direction === 'up' ? -2 : 2;
-    const frontX = Math.round(carDrawX + 852 * scale);
-    const frontY = Math.round(carDrawY + 174 * scale + shiftY + yBias);
-    const rearX = Math.round(carDrawX + 66 * scale);
-    const rearY = Math.round(carDrawY + 168 * scale + shiftY + yBias);
+    const frontX = Math.round(carDrawX + (bp.headlightX - 6) * scale);
+    const frontY = Math.round(carDrawY + bp.headlightY * scale + shiftY + yBias);
+    const rearX = Math.round(carDrawX + bp.taillightX * scale);
+    const rearY = Math.round(carDrawY + bp.taillightY * scale + shiftY + yBias);
 
     // Warm amber turn-signal halo + bright core on both front corner & rear indicator
     for (const [bx, by] of [
       [frontX, frontY],
       [rearX, rearY],
     ]) {
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.42)';
-      ctx.fillRect(bx - 4, by - 3, 12, 9);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.45)';
+      ctx.fillRect(bx - 4, by - 3, 11, 8);
       ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(bx - 1, by - 1, 6, 5);
+      ctx.fillRect(bx - 1, by - 1, 5, 4);
       ctx.fillStyle = '#fef08a';
-      ctx.fillRect(bx, by, 4, 3);
+      ctx.fillRect(bx, by, 3, 2);
     }
   }
 
   private drawApproachingTrafficIndicators(
     ctx: CanvasRenderingContext2D,
     traffic: TrafficCarEntity[],
+    playerDistanceM: number,
+    playerSpeedMs: number,
     worldToScreenX: (m: number) => number,
     elapsedSec: number
   ): void {
-    const laneClosestDx: Record<number, number> = {};
+    interface LaneThreat {
+      distPx: number;
+      ttiSec: number;
+    }
+    const laneThreats: Record<number, LaneThreat> = {};
 
     for (const tc of traffic) {
       const sx = worldToScreenX(tc.distanceM);
-      // Show warning when vehicle is off-screen right and approaching within ~950px
-      if (sx > BASE_W - 12 && sx < BASE_W + 960) {
-        const distAheadPx = sx - BASE_W;
-        if (
-          laneClosestDx[tc.lane] === undefined ||
-          distAheadPx < laneClosestDx[tc.lane]
-        ) {
-          laneClosestDx[tc.lane] = distAheadPx;
+      if (sx <= BASE_W - 12 || sx >= BASE_W + 1050) continue;
+
+      const distAheadPx = sx - BASE_W;
+      const distM = Math.max(1, tc.distanceM - playerDistanceM);
+      const closingMs = Math.max(1.5, playerSpeedMs - tc.speedMs);
+      const ttiSec = distM / closingMs;
+
+      const threatLanes =
+        tc.pendingTargetLane !== null && tc.pendingTargetLane !== tc.lane
+          ? [tc.lane, tc.pendingTargetLane]
+          : [tc.lane];
+
+      for (const laneIdx of threatLanes) {
+        const existing = laneThreats[laneIdx];
+        if (!existing || ttiSec < existing.ttiSec) {
+          laneThreats[laneIdx] = { distPx: distAheadPx, ttiSec };
         }
       }
     }
 
-    for (const [laneKey, distAheadPx] of Object.entries(laneClosestDx)) {
+    for (const [laneKey, threat] of Object.entries(laneThreats)) {
       const laneIdx = Number(laneKey);
       const gy = LANE_GROUND_Y[laneIdx] ?? LANE_GROUND_Y[1];
       const indicatorY = Math.round(gy - 22);
-      const urgent = distAheadPx < 360;
-      const blinkRate = urgent ? 12 : 5;
+      const urgent = threat.ttiSec <= 2.3 || threat.distPx < 240;
+      const moderate = !urgent && (threat.ttiSec <= 4.5 || threat.distPx < 480);
+      const blinkRate = urgent ? 13 : moderate ? 7 : 3.5;
       const lit = Math.floor(elapsedSec * blinkRate) % 2 === 0;
 
       const bx = BASE_W - 28;
-      ctx.fillStyle = lit
-        ? urgent
-          ? 'rgba(220, 38, 38, 0.92)'
-          : 'rgba(185, 28, 28, 0.78)'
-        : 'rgba(127, 29, 29, 0.48)';
+      ctx.fillStyle = urgent
+        ? lit
+          ? 'rgba(220, 38, 38, 0.94)'
+          : 'rgba(153, 27, 27, 0.56)'
+        : moderate
+          ? lit
+            ? 'rgba(217, 119, 6, 0.9)'
+            : 'rgba(146, 64, 14, 0.5)'
+          : 'rgba(180, 83, 9, 0.65)';
       ctx.fillRect(bx, indicatorY - 12, 22, 24);
-      ctx.fillStyle = urgent ? '#fca5a5' : '#ef4444';
+      ctx.fillStyle = urgent ? '#fca5a5' : moderate ? '#fde047' : '#f59e0b';
       ctx.fillRect(bx, indicatorY - 12, 22, 2);
       ctx.fillRect(bx, indicatorY + 10, 22, 2);
       ctx.fillRect(bx, indicatorY - 12, 2, 24);
@@ -1073,13 +1215,16 @@ export class HighwayRenderer {
     ctx: CanvasRenderingContext2D,
     carDrawX: number,
     carDrawY: number,
+    bp: CarBlueprint,
     rideHeightPx: number,
     scale: number,
     isNosBlue: boolean
   ): void {
-    const shiftY = Math.round(PixelArtCarRenderer.getRideShiftY(rideHeightPx) * scale);
-    const tipX = Math.round(carDrawX + (PixelArtCarRenderer.EXHAUST_TIP_X - 9) * scale);
-    const tipY = Math.round(carDrawY + PixelArtCarRenderer.EXHAUST_TIP_Y * scale + shiftY);
+    const shiftY = Math.round(
+      PixelArtCarRenderer.getRideShiftY(rideHeightPx) * scale
+    );
+    const tipX = Math.round(carDrawX + (bp.exhaustX - 4) * scale);
+    const tipY = Math.round(carDrawY + bp.exhaustY * scale + shiftY);
     const len = Math.max(14, Math.round((isNosBlue ? 34 : 20) * scale * 3));
 
     ctx.fillStyle = isNosBlue ? '#2563eb' : '#ea580c';

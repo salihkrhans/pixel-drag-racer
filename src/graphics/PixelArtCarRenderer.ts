@@ -37,6 +37,8 @@ export interface CarRenderState {
   wheelSpinSpeed?: number;
   /** Subtle vertical chassis vibration offset */
   idleBouncePx?: number;
+  /** Subtle chassis squat/dive pitch in radians (wheels remain locked to asphalt) */
+  chassisPitchRad?: number;
   /** Elapsed simulation seconds for subtle exhaust/light accents */
   elapsedSec?: number;
   /** Optional horizontal mirror (keeps wheels, rims, calipers & spin concentric) */
@@ -344,7 +346,19 @@ export class PixelArtCarRenderer {
       );
     }
 
-    ctx.drawImage(this.chassisCanvas, 0, 0);
+    const pitchRad = state.chassisPitchRad ?? 0;
+    if (Math.abs(pitchRad) > 0.0005) {
+      const pivotX = (axles.rearWheelX + axles.frontWheelX) * 0.5;
+      const pivotY = axles.wheelY;
+      ctx.save();
+      ctx.translate(pivotX, pivotY);
+      ctx.rotate(pitchRad);
+      ctx.translate(-pivotX, -pivotY);
+      ctx.drawImage(this.chassisCanvas, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.drawImage(this.chassisCanvas, 0, 0);
+    }
   }
 
   private drawGroundShadowHd(
@@ -1056,7 +1070,7 @@ export class PixelArtCarRenderer {
     pngImg: HTMLImageElement,
     paintColorId: PaintColorId,
     paint: PaintPreset,
-    headlightsOn: boolean,
+    _headlightsOn: boolean,
     shiftY: number,
     upgrades: CarVisualUpgrades,
     axles: { rearWheelX: number; frontWheelX: number; wheelY: number; wheelRadius: number },
@@ -1136,20 +1150,6 @@ export class PixelArtCarRenderer {
       ctx.save();
       ctx.globalCompositeOperation = 'destination-over';
       this.drawCarbonGtWingHd(ctx, bp.wingX, bp.wingY + shiftY);
-      ctx.restore();
-    }
-
-    if (headlightsOn) {
-      const hlX = Math.min(896, axles.frontWheelX + 130);
-      ctx.save();
-      const glow = ctx.createRadialGradient(hlX, 184 + shiftY, 3, hlX, 184 + shiftY, 26);
-      glow.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-      glow.addColorStop(0.45, 'rgba(254, 243, 199, 0.55)');
-      glow.addColorStop(1, 'rgba(254, 243, 199, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(hlX, 184 + shiftY, 26, 0, Math.PI * 2);
-      ctx.fill();
       ctx.restore();
     }
   }

@@ -17,6 +17,14 @@ import {
   USED_MARKET_MANUAL_REFRESH_COST,
   USED_MARKET_REFRESH_RACES,
 } from './data/dealershipCars';
+import {
+  computePartRefurbishCost,
+  createInitialUsedPartsMarketState,
+  generateUsedPartsPool,
+  USED_PARTS_MANUAL_REFRESH_COST,
+  USED_PARTS_REFRESH_RACES,
+} from './data/usedPartsMarket';
+import { PARTS_BY_ID } from './data/partsCatalog';
 import { createInitialPlayerState } from './data/starterData';
 import { QUARTER_MILE_METERS } from './engine/DragPhysicsEngine';
 import {
@@ -41,6 +49,7 @@ import type {
   ScreenType,
   ShopPart,
   UsedCarListing,
+  UsedPartListing,
 } from './types/game';
 
 const TOTAL_GARAGE_SLOTS =
@@ -65,6 +74,7 @@ export default function App() {
   const [player, setPlayer] = useState<PlayerState>(() => loadPlayerState());
   const [activeScreen, setActiveScreen] = useState<ScreenType>('garage');
   const [raceLaunchMode, setRaceLaunchMode] = useState<'quick' | 'lan'>('quick');
+  const [lanOpenRequestId, setLanOpenRequestId] = useState(0);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
@@ -331,6 +341,9 @@ export default function App() {
         part.price === 0 || targetCar.ownedPartIds.includes(part.id);
       if (alreadyOwned || prev.cash < part.price) return prev;
 
+      const nextConditions = { ...(targetCar.partConditions ?? {}) };
+      delete nextConditions[part.id];
+
       const updatedCar = withRecalculatedRating({
         ...targetCar,
         ownedPartIds: [...targetCar.ownedPartIds, part.id],
@@ -338,11 +351,110 @@ export default function App() {
           ...targetCar.equippedPartIds,
           [part.category]: part.id,
         },
+        partConditions:
+          Object.keys(nextConditions).length > 0 ? nextConditions : undefined,
       });
 
       return {
         ...prev,
         cash: prev.cash - part.price,
+        garageCars: prev.garageCars.map((c) =>
+          c.id === prev.activeCarId ? updatedCar : c
+        ),
+      };
+    });
+  }, []);
+
+  const handleBuyUsedPart = useCallback((listing: UsedPartListing) => {
+    const part = PARTS_BY_ID[listing.partId];
+    if (!part) return;
+    setPlayer((prev) => {
+      const targetCar = prev.garageCars.find((c) => c.id === prev.activeCarId);
+      if (!targetCar) return prev;
+      const currentMarket =
+        prev.usedPartsMarket ?? createInitialUsedPartsMarketState(1);
+      const activeListing = currentMarket.listings.find(
+        (item) => item.id === listing.id
+      );
+      if (!activeListing) return prev;
+      const alreadyOwned =
+        part.price === 0 || targetCar.ownedPartIds.includes(part.id);
+      if (alreadyOwned || prev.cash < activeListing.price) return prev;
+
+      const nextConditions = { ...(targetCar.partConditions ?? {}) };
+      if (activeListing.conditionPct < 100) {
+        nextConditions[part.id] = activeListing.conditionPct;
+      } else {
+        delete nextConditions[part.id];
+      }
+
+      const updatedCar = withRecalculatedRating({
+        ...targetCar,
+        ownedPartIds: [...targetCar.ownedPartIds, part.id],
+        equippedPartIds: {
+          ...targetCar.equippedPartIds,
+          [part.category]: part.id,
+        },
+        partConditions:
+          Object.keys(nextConditions).length > 0 ? nextConditions : undefined,
+      });
+
+      return {
+        ...prev,
+        cash: prev.cash - activeListing.price,
+        garageCars: prev.garageCars.map((c) =>
+          c.id === prev.activeCarId ? updatedCar : c
+        ),
+        usedPartsMarket: {
+          ...currentMarket,
+          listings: currentMarket.listings.filter(
+            (item) => item.id !== activeListing.id
+          ),
+        },
+      };
+    });
+  }, []);
+
+  const handleRefreshUsedPartsMarket = useCallback(() => {
+    setPlayer((prev) => {
+      if (prev.cash < USED_PARTS_MANUAL_REFRESH_COST) return prev;
+      const currentMarket =
+        prev.usedPartsMarket ?? createInitialUsedPartsMarketState(1);
+      const nextSeed = currentMarket.generationSeed + 1;
+      return {
+        ...prev,
+        cash: prev.cash - USED_PARTS_MANUAL_REFRESH_COST,
+        usedPartsMarket: {
+          listings: generateUsedPartsPool(nextSeed),
+          racesUntilRefresh: USED_PARTS_REFRESH_RACES,
+          generationSeed: nextSeed,
+        },
+      };
+    });
+  }, []);
+
+  const handleRefurbishPart = useCallback((part: ShopPart) => {
+    setPlayer((prev) => {
+      const targetCar = prev.garageCars.find((c) => c.id === prev.activeCarId);
+      if (!targetCar) return prev;
+      if (!targetCar.ownedPartIds.includes(part.id)) return prev;
+      const conditionPct = targetCar.partConditions?.[part.id] ?? 100;
+      if (conditionPct >= 100) return prev;
+      const cost = computePartRefurbishCost(part, conditionPct);
+      if (cost <= 0 || prev.cash < cost) return prev;
+
+      const nextConditions = { ...(targetCar.partConditions ?? {}) };
+      delete nextConditions[part.id];
+
+      const updatedCar = withRecalculatedRating({
+        ...targetCar,
+        partConditions:
+          Object.keys(nextConditions).length > 0 ? nextConditions : undefined,
+      });
+
+      return {
+        ...prev,
+        cash: prev.cash - cost,
         garageCars: prev.garageCars.map((c) =>
           c.id === prev.activeCarId ? updatedCar : c
         ),
@@ -421,7 +533,10 @@ export default function App() {
   }, []);
 
   const handleGoToLanRace = useCallback(() => {
+    soundEngine.stopEngine();
+    setMenuOpen(false);
     setRaceLaunchMode('lan');
+    setLanOpenRequestId((prev) => prev + 1);
     setActiveScreen('race');
   }, []);
 
@@ -485,12 +600,31 @@ export default function App() {
               racesUntilRefresh: remainingRaces,
             };
 
+      // Rotate the Second-Hand Parts Market automatically every 3 completed races
+      const currentPartsMarket =
+        prev.usedPartsMarket ?? createInitialUsedPartsMarketState(1);
+      const remainingPartsRaces = currentPartsMarket.racesUntilRefresh - 1;
+      const nextUsedPartsMarket =
+        remainingPartsRaces <= 0
+          ? {
+              listings: generateUsedPartsPool(
+                currentPartsMarket.generationSeed + 1
+              ),
+              racesUntilRefresh: USED_PARTS_REFRESH_RACES,
+              generationSeed: currentPartsMarket.generationSeed + 1,
+            }
+          : {
+              ...currentPartsMarket,
+              racesUntilRefresh: remainingPartsRaces,
+            };
+
       return {
         ...prev,
         cash: prev.cash + result.rewardCash,
         garageCars: nextGarageCars,
         defeatedBossIds: nextDefeatedBossIds,
         usedMarket: nextUsedMarket,
+        usedPartsMarket: nextUsedPartsMarket,
         stats: {
           racesRun: prev.stats.racesRun + 1,
           wins: prev.stats.wins + (result.won ? 1 : 0),
@@ -509,6 +643,7 @@ export default function App() {
     const fresh = {
       ...createInitialPlayerState(),
       usedMarket: createInitialUsedMarketState(1),
+      usedPartsMarket: createInitialUsedPartsMarketState(1),
     };
     setPlayer(fresh);
     setActiveScreen('garage');
@@ -518,7 +653,7 @@ export default function App() {
   return (
     <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#0a0c10] text-slate-100">
       {/* Compact Single-Row Top Telemetry Bar */}
-      <header className="safe-pt relative z-30 shrink-0 border-b border-[#2a3242] bg-[#0e1118]/95 shadow-[0_4px_18px_rgba(0,0,0,0.6)] backdrop-blur-md">
+      <header className="safe-pt relative z-50 shrink-0 border-b border-[#2a3242] bg-[#0e1118]/95 shadow-[0_4px_18px_rgba(0,0,0,0.6)] backdrop-blur-md">
         <div className="mx-auto flex h-11 w-full max-w-[1440px] items-center justify-between gap-2 px-2 sm:gap-3 sm:px-3">
           {/* Left: Compact Brand + Class Badge + Car Name */}
           <div className="flex min-w-0 items-center gap-2">
@@ -593,7 +728,7 @@ export default function App() {
                 <div
                   role="menu"
                   aria-label="Oyun Menüsü"
-                  className="pixel-panel absolute top-full right-0 z-50 mt-1.5 w-48 space-y-1 p-1.5 shadow-2xl"
+                  className="pixel-panel absolute top-full right-0 z-50 mt-1.5 w-52 space-y-1 p-1.5 shadow-2xl"
                 >
                   {activeScreen !== 'garage' && (
                     <>
@@ -609,6 +744,18 @@ export default function App() {
                       <div className="my-1 h-px bg-slate-800/90" />
                     </>
                   )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleGoToLanRace}
+                    className="pixel-btn flex min-h-[36px] w-full items-center justify-between border-emerald-400/75 bg-emerald-950/45 px-2.5 py-2 text-left font-pixel text-[11px] text-emerald-300 hover:border-emerald-300 hover:bg-emerald-500/25 hover:text-emerald-200"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+                      <span>LAN / HOTSPOT 1v1</span>
+                    </span>
+                    <span className="font-mono text-[9px] text-cyan-300">AĞ</span>
+                  </button>
                   <button
                     type="button"
                     role="menuitem"
@@ -671,12 +818,18 @@ export default function App() {
             garageCars={player.garageCars}
             totalGarageSlots={TOTAL_GARAGE_SLOTS}
             cash={player.cash}
+            usedPartsMarket={
+              player.usedPartsMarket ?? createInitialUsedPartsMarketState(1)
+            }
             onSelectCar={handleSelectCar}
             onRenameCar={handleRenameCar}
             onSaveLivery={handleSaveLivery}
             onUpdateVisual={handleUpdateCarVisual}
             onBuyPart={handleBuyPart}
             onEquipPart={handleEquipPart}
+            onBuyUsedPart={handleBuyUsedPart}
+            onRefreshUsedParts={handleRefreshUsedPartsMarket}
+            onRefurbishPart={handleRefurbishPart}
             onGoToDealership={() => setActiveScreen('dealership')}
             onGoToRace={handleGoToRace}
             onGoToLanRace={handleGoToLanRace}
@@ -708,6 +861,7 @@ export default function App() {
             defeatedBossIds={player.defeatedBossIds}
             initialRaceMode={raceLaunchMode}
             autoOpenLanLobby={raceLaunchMode === 'lan'}
+            lanOpenRequestId={lanOpenRequestId}
             onRaceComplete={handleRaceComplete}
             onReturnGarage={handleReturnToGarage}
           />

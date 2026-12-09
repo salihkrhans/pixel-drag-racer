@@ -2,7 +2,7 @@ import type { PaintColorId, PaintPreset } from '../types/game';
 
 export const SPRITE_WIDTH = 960;
 export const SPRITE_HEIGHT = 324;
-export const MAX_TINTED_SPRITE_CACHE = 24;
+export const MAX_TINTED_SPRITE_CACHE = 48;
 
 // Blueprint coordinates in carBlueprints.ts are authored in 320x108 and scaled 3x into 960x324 HD
 const BP_SCALE = 3;
@@ -108,6 +108,117 @@ export function getSpriteBodyMask(spriteId: string): HTMLCanvasElement | undefin
   return spriteBodyMaskCache.get(spriteId);
 }
 
+type Point2D = readonly [number, number];
+
+/**
+ * Calibrated native 960x324 light-housing polygons for models whose headlight lenses
+ * have light anti-aliased edge pixels bridging into the painted fender/hood during
+ * flood-fill detection. Vertices sit strictly along dark ink bezels so body paint
+ * never bleeds onto crystal glass without leaving unpainted fender halos.
+ */
+const MODEL_LIGHT_HOUSING_POLYGONS: Readonly<
+  Record<string, ReadonlyArray<ReadonlyArray<Point2D>>>
+> = {
+  'fiat-fiorino': [
+    // Front swept-back headlight lens
+    [
+      [700, 157],
+      [718, 158],
+      [733, 163],
+      [746, 171],
+      [755, 180],
+      [759, 188],
+      [744, 188],
+      [726, 183],
+      [712, 177],
+      [705, 168],
+    ],
+    // Front fender amber side turn marker + clear housing
+    [
+      [636, 168],
+      [647, 168],
+      [647, 173],
+      [636, 173],
+    ],
+    // Rear vertical taillight + clear reverse lens
+    [
+      [181, 132],
+      [198, 135],
+      [199, 164],
+      [194, 188],
+      [181, 188],
+    ],
+  ],
+  'opel-corsa': [
+    // Tall swept-back front headlight cluster
+    [
+      [712, 149],
+      [726, 151],
+      [742, 157],
+      [758, 166],
+      [771, 176],
+      [780, 188],
+      [785, 198],
+      [776, 199],
+      [761, 194],
+      [746, 186],
+      [731, 175],
+      [719, 162],
+    ],
+    // Rear taillight + inner clear reverse lens
+    [
+      [184, 152],
+      [190, 140],
+      [202, 134],
+      [225, 131],
+      [224, 136],
+      [202, 157],
+      [181, 169],
+      [180, 161],
+    ],
+  ],
+  'stuttgart-930': [
+    // Upright front headlight glass + chrome bezel (strictly above painted nose slope)
+    [
+      [798, 149],
+      [808, 151],
+      [814, 157],
+      [820, 172],
+      [824, 187],
+      [824, 196],
+      [821, 196],
+      [815, 185],
+      [808, 170],
+      [802, 158],
+    ],
+    // Rear taillight + amber signal + vertical chrome divider
+    [
+      [123, 189],
+      [159, 189],
+      [166, 204],
+      [123, 204],
+    ],
+  ],
+};
+
+function pointInPolygon(
+  x: number,
+  y: number,
+  poly: ReadonlyArray<Point2D>
+): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0];
+    const yi = poly[i][1];
+    const xj = poly[j][0];
+    const yj = poly[j][1];
+    const intersect =
+      yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 /**
  * Builds a fast per-sprite mask protecting enclosed headlight, foglight,
  * front grille, and taillight lens housings inside the front ~14.5% and rear ~11.5%
@@ -121,7 +232,8 @@ function buildLightHousingMask(
   bodyMinX: number,
   bodyMaxX: number,
   bodyMinY: number,
-  bodyMaxY: number
+  bodyMaxY: number,
+  spriteId?: string
 ): Uint8Array {
   const mask = new Uint8Array(w * h);
   const bodyW = Math.max(1, bodyMaxX - bodyMinX + 1);
@@ -240,6 +352,42 @@ function buildLightHousingMask(
 
   scanZone(frontZoneMinX, bodyMaxX, frontZoneMinY, frontZoneMaxY, true);
   scanZone(bodyMinX, rearZoneMaxX, rearZoneMinY, rearZoneMaxY, false);
+
+  const calibratedPolys = spriteId ? MODEL_LIGHT_HOUSING_POLYGONS[spriteId] : undefined;
+  if (calibratedPolys) {
+    const scaleX = w / SPRITE_WIDTH;
+    const scaleY = h / SPRITE_HEIGHT;
+    for (const poly of calibratedPolys) {
+      const scaledPoly: Point2D[] =
+        scaleX === 1 && scaleY === 1
+          ? (poly as Point2D[])
+          : poly.map(([px, py]) => [px * scaleX, py * scaleY] as const);
+      let minPX = w;
+      let maxPX = 0;
+      let minPY = h;
+      let maxPY = 0;
+      for (const [px, py] of scaledPoly) {
+        if (px < minPX) minPX = px;
+        if (px > maxPX) maxPX = px;
+        if (py < minPY) minPY = py;
+        if (py > maxPY) maxPY = py;
+      }
+      const xStart = Math.max(0, Math.floor(minPX));
+      const xEnd = Math.min(w - 1, Math.ceil(maxPX));
+      const yStart = Math.max(0, Math.floor(minPY));
+      const yEnd = Math.min(h - 1, Math.ceil(maxPY));
+      for (let py = yStart; py <= yEnd; py++) {
+        for (let px = xStart; px <= xEnd; px++) {
+          const p = py * w + px;
+          if (data[p * 4 + 3] < 24) continue;
+          if (pointInPolygon(px, py, scaledPoly)) {
+            mask[p] = 1;
+          }
+        }
+      }
+    }
+  }
+
   return mask;
 }
 
@@ -517,7 +665,8 @@ export function getOrBuildTintedPngSprite(
     bodyMinX,
     bodyMaxX,
     bodyMinY,
-    bodyMaxY
+    bodyMaxY,
+    spriteId
   );
   const darkPlasticTrimMask = buildDarkPlasticTrimMask(data, w, h);
 

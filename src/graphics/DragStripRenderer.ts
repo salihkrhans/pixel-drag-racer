@@ -1,5 +1,11 @@
 import { getEcuTuneSpec } from '../data/ecuTunes';
 import { CAR_BLUEPRINTS } from './carBlueprints';
+import {
+  drawHeadlightBeamAndRoadWash,
+  drawHeadlightLensBloom,
+  drawTaillightLensGlow,
+  drawTaillightRoadAndMist,
+} from './headlightRenderer';
 import { PixelArtCarRenderer } from './PixelArtCarRenderer';
 import type {
   Car,
@@ -300,16 +306,28 @@ export class DragStripRenderer {
       frame.elapsedSec
     );
 
-    // 6. Night headlight cones projecting forward on asphalt (Rival lane)
+    // 6. Soft volumetric night headlight beams + rear taillight mist (Rival lane)
     if (isNight) {
-      this.drawHeadlightBeam(
-        ctx,
-        worldToScreenX(frame.rivalState.distanceM),
-        RIVAL_GROUND_Y,
-        RIVAL_BASE_SCALE * zoom,
-        frame.rivalCar.visual.rideHeightPx,
-        isRain
-      );
+      const rivalBp =
+        CAR_BLUEPRINTS[frame.rivalCar.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
+      const rivalBounce =
+        frame.rivalState.revLimiterActive || frame.rivalState.wheelSlip > 0.2
+          ? Math.sin(frame.elapsedSec * 45) * 0.6
+          : 0;
+      const rivalLightParams = {
+        carCenterX: worldToScreenX(frame.rivalState.distanceM),
+        groundY: RIVAL_GROUND_Y,
+        scale: RIVAL_BASE_SCALE * zoom,
+        bp: rivalBp,
+        rideHeightPx: frame.rivalCar.visual.rideHeightPx,
+        idleBouncePx: rivalBounce,
+        isRain,
+        isBraking: frame.rivalState.finished,
+        speedMs: frame.rivalState.speedMs,
+        elapsedSec: frame.elapsedSec,
+      };
+      drawHeadlightBeamAndRoadWash(ctx, rivalLightParams);
+      drawTaillightRoadAndMist(ctx, rivalLightParams);
     }
 
     // 7. Rival Car (Background Lane) + smoke/spray/flames
@@ -321,16 +339,30 @@ export class DragStripRenderer {
     // 9. Finish Line Overhead Gantry
     this.drawFinishGantry(ctx, worldToScreenX(frame.raceDistanceM), frame.raceDistanceM, zoom);
 
-    // 10. Night headlight cones projecting forward on asphalt (Player lane)
+    // 10. Soft volumetric night headlight beams + rear taillight mist (Player lane)
     if (isNight) {
-      this.drawHeadlightBeam(
-        ctx,
-        worldToScreenX(frame.playerState.distanceM),
-        PLAYER_GROUND_Y,
-        PLAYER_BASE_SCALE * zoom,
-        frame.playerCar.visual.rideHeightPx,
-        isRain
-      );
+      const playerBp =
+        CAR_BLUEPRINTS[frame.playerCar.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
+      const playerSquat =
+        frame.playerState.wheelSlip > 0.15 ||
+        frame.playerState.revLimiterActive ||
+        frame.playerState.nosActive
+          ? Math.sin(frame.elapsedSec * 52) * 0.7
+          : 0;
+      const playerLightParams = {
+        carCenterX: worldToScreenX(frame.playerState.distanceM),
+        groundY: PLAYER_GROUND_Y,
+        scale: PLAYER_BASE_SCALE * zoom,
+        bp: playerBp,
+        rideHeightPx: frame.playerCar.visual.rideHeightPx,
+        idleBouncePx: playerSquat,
+        isRain,
+        isBraking: frame.playerState.finished,
+        speedMs: frame.playerState.speedMs,
+        elapsedSec: frame.elapsedSec,
+      };
+      drawHeadlightBeamAndRoadWash(ctx, playerLightParams);
+      drawTaillightRoadAndMist(ctx, playerLightParams);
     }
 
     // 11. Player Car (Foreground Lane) + smoke/spray/flames
@@ -737,48 +769,6 @@ export class DragStripRenderer {
     }
   }
 
-  private drawHeadlightBeam(
-    ctx: CanvasRenderingContext2D,
-    carCenterX: number,
-    groundY: number,
-    scale: number,
-    rideHeightPx: number,
-    isRain: boolean
-  ): void {
-    const drawX = Math.round(carCenterX - (PixelArtCarRenderer.SPRITE_WIDTH * scale) / 2);
-    const drawY = Math.round(groundY - PixelArtCarRenderer.GROUND_Y * scale);
-    const shiftY = Math.round(PixelArtCarRenderer.getRideShiftY(rideHeightPx) * scale);
-    const lampX = Math.round(drawX + PixelArtCarRenderer.HEADLIGHT_X * scale);
-    const lampY = Math.round(drawY + PixelArtCarRenderer.HEADLIGHT_Y * scale + shiftY);
-    const visScale = scale * 3;
-    const beamLen = Math.round((isRain ? 195 : 225) * visScale);
-
-    ctx.fillStyle = isRain
-      ? 'rgba(186, 230, 253, 0.13)'
-      : 'rgba(224, 242, 254, 0.15)';
-    ctx.beginPath();
-    ctx.moveTo(lampX, lampY - 3);
-    ctx.lineTo(lampX + beamLen, lampY - Math.round(14 * visScale));
-    ctx.lineTo(lampX + beamLen, groundY + Math.round(6 * visScale));
-    ctx.lineTo(lampX, lampY + 5);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.11)';
-    ctx.beginPath();
-    ctx.moveTo(lampX, lampY);
-    ctx.lineTo(lampX + Math.round(beamLen * 0.65), lampY - Math.round(4 * visScale));
-    ctx.lineTo(lampX + Math.round(beamLen * 0.65), groundY + 2);
-    ctx.lineTo(lampX, lampY + 3);
-    ctx.closePath();
-    ctx.fill();
-
-    if (isRain) {
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.14)';
-      ctx.fillRect(lampX + 20, groundY - 3, Math.round(beamLen * 0.72), 4);
-    }
-  }
-
   private drawChristmasTree(
     ctx: CanvasRenderingContext2D,
     screenX: number,
@@ -915,6 +905,23 @@ export class DragStripRenderer {
         scale
       );
 
+      if (visual.headlightsOn) {
+        const rivalBp =
+          CAR_BLUEPRINTS[frame.rivalCar.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
+        const rivalGlowParams = {
+          carCenterX,
+          groundY: RIVAL_GROUND_Y,
+          scale,
+          bp: rivalBp,
+          rideHeightPx: frame.rivalCar.visual.rideHeightPx,
+          idleBouncePx: idleBounce,
+          isBraking: frame.rivalState.finished,
+          elapsedSec: frame.elapsedSec,
+        };
+        drawHeadlightLensBloom(ctx, rivalGlowParams);
+        drawTaillightLensGlow(ctx, rivalGlowParams);
+      }
+
       if (frame.rivalState.nosActive) {
         this.drawNosBlueFlameCone(
           ctx,
@@ -982,6 +989,23 @@ export class DragStripRenderer {
       },
       scale
     );
+
+    if (visual.headlightsOn) {
+      const playerBp =
+        CAR_BLUEPRINTS[frame.playerCar.bodyStyle] ?? CAR_BLUEPRINTS['kanjo-coupe'];
+      const playerGlowParams = {
+        carCenterX,
+        groundY: PLAYER_GROUND_Y,
+        scale,
+        bp: playerBp,
+        rideHeightPx: frame.playerCar.visual.rideHeightPx,
+        idleBouncePx: launchSquat,
+        isBraking: frame.playerState.finished,
+        elapsedSec: frame.elapsedSec,
+      };
+      drawHeadlightLensBloom(ctx, playerGlowParams);
+      drawTaillightLensGlow(ctx, playerGlowParams);
+    }
 
     if (frame.playerState.nosActive) {
       this.drawNosBlueFlameCone(

@@ -324,6 +324,120 @@ class ProceduralSoundEngine {
   }
 
   /**
+   * Doppler fly-by whoosh scaled by closing speed when threading past highway traffic.
+   */
+  public playNearMissWhoosh(closingSpeedKmh: number): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+    const intensity = Math.max(0.35, Math.min(1.15, closingSpeedKmh / 140));
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.setValueAtTime(2.4, now);
+    bp.frequency.setValueAtTime(1450 + intensity * 650, now);
+    bp.frequency.exponentialRampToValueAtTime(260, now + 0.26);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24 * intensity, now + 0.085);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.masterGain);
+    noise.start(now);
+    noise.stop(now + 0.28);
+  }
+
+  /**
+   * Rhythmic dual-axle viaduct expansion-joint thump ("thump-thump").
+   */
+  public playBridgeJointThump(speedKmh: number): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+    const speedMs = Math.max(12, speedKmh / 3.6);
+    const axleDelay = Math.max(0.032, Math.min(0.13, 2.65 / speedMs));
+
+    for (let idx = 0; idx < 2; idx++) {
+      const t0 = now + idx * axleDelay;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(idx === 0 ? 84 : 74, t0);
+      osc.frequency.exponentialRampToValueAtTime(34, t0 + 0.065);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(idx === 0 ? 0.16 : 0.13, t0 + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.075);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.085);
+    }
+  }
+
+  /**
+   * Crisp rev-match throttle blip + subtle exhaust overrun crackles on downshifts.
+   */
+  public playDownshiftBlip(speedKmh: number): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    const startHz = 110 + Math.min(110, speedKmh * 0.45);
+    osc.frequency.setValueAtTime(startHz, now);
+    osc.frequency.exponentialRampToValueAtTime(startHz * 1.48, now + 0.06);
+    osc.frequency.exponentialRampToValueAtTime(startHz * 1.08, now + 0.14);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(860, now);
+
+    const blipGain = ctx.createGain();
+    blipGain.gain.setValueAtTime(0.001, now);
+    blipGain.gain.linearRampToValueAtTime(0.13, now + 0.025);
+    blipGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    osc.connect(lp);
+    lp.connect(blipGain);
+    blipGain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.17);
+
+    // Subtle overrun exhaust crackles following throttle blip
+    for (let k = 0; k < 2; k++) {
+      const popAt = now + 0.11 + k * 0.048;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getNoiseBuffer(ctx);
+      const popLp = ctx.createBiquadFilter();
+      popLp.type = 'lowpass';
+      popLp.frequency.setValueAtTime(640 - k * 140, popAt);
+      const popGain = ctx.createGain();
+      popGain.gain.setValueAtTime(0.001, popAt);
+      popGain.gain.linearRampToValueAtTime(0.09 - k * 0.02, popAt + 0.006);
+      popGain.gain.exponentialRampToValueAtTime(0.001, popAt + 0.042);
+
+      noise.connect(popLp);
+      popLp.connect(popGain);
+      popGain.connect(this.masterGain);
+      noise.start(popAt);
+      noise.stop(popAt + 0.05);
+    }
+  }
+
+  /**
    * Clean tones for the Christmas Tree countdown (amber, green, foul).
    */
   public playTreeBeep(type: 'amber' | 'green' | 'foul'): void {

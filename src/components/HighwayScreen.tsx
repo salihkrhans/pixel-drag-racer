@@ -14,11 +14,20 @@ import {
   createTierMatchedRivalCar,
 } from '../engine/PerformanceCalculator';
 import {
+  BRIDGE_JOINT_SPACING_M,
+  computeHighwayHandlingParams,
+  computeLookAheadAnchorX,
+  computeSlipstreamFactor,
+  evaluateTrafficInteraction,
+  spawnTrafficCar,
+  stepTrafficVehicles,
+  triggerHighBeamYield,
+  type TrafficCarEntity,
+} from '../engine/HighwayPhysics';
+import {
   HighwayRenderer,
   type GuardrailSpark,
   type HighwayFloatingPopup,
-  type TrafficCarEntity,
-  type TrafficVehicleKind,
 } from '../graphics/HighwayRenderer';
 import { useIsTouchDevice } from '../hooks/useIsTouchDevice';
 import type {
@@ -44,6 +53,7 @@ interface HighwayHudSnapshot {
   nosMaxSec: number;
   nosActive: boolean;
   lateralY: number;
+  isDrafting: boolean;
   comboCount: number;
   comboTimerSec: number;
   sessionCashEarned: number;
@@ -56,22 +66,9 @@ interface HighwayHudSnapshot {
 
 const ROLL_SPRINT_DISTANCE_M = 400;
 
-// Smooth analog lateral steering constants (continuous 3-lane highway span)
-const LATERAL_MIN = -0.18; // Top concrete Jersey barrier contact
-const LATERAL_MAX = 2.18; // Bottom concrete Jersey barrier contact
-const LATERAL_ACCEL = 8.4; // units/s^2 when steering held
-const MAX_LATERAL_VEL = 2.15; // max lateral velocity (units/s)
-const LATERAL_DAMPING = 9.5; // realistic tire lateral damping when input released
-const MAX_STEER_TILT_RAD = (3.6 * Math.PI) / 180; // ±3.6° subtle visual chassis yaw
-
-const TRAFFIC_PALETTE: Array<{ body: string; roof: string; kind: TrafficVehicleKind }> = [
-  { body: '#64748b', roof: '#94a3b8', kind: 'sedan' },
-  { body: '#cbd5e1', roof: '#e2e8f0', kind: 'hatch' },
-  { body: '#d97706', roof: '#f59e0b', kind: 'sedan' },
-  { body: '#334155', roof: '#475569', kind: 'van' },
-  { body: '#7f1d1d', roof: '#991b1b', kind: 'sedan' },
-  { body: '#1e3a8a', roof: '#1d4ed8', kind: 'hatch' },
-];
+// Continuous 3-lane highway bounds (between top & bottom Jersey barriers)
+const LATERAL_MIN = -0.18;
+const LATERAL_MAX = 2.18;
 
 function getRollRacePrize(perfClass: PerformanceClass): number {
   switch (perfClass) {
@@ -115,6 +112,7 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
     nosMaxSec: playerPerf.nosDurationSec,
     nosActive: false,
     lateralY: 1.0,
+    isDrafting: false,
     comboCount: 0,
     comboTimerSec: 0,
     sessionCashEarned: 0,
@@ -142,6 +140,18 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
 
   const simRef = useRef<{
     playerState: VehicleTelemetryState;
+    playerAnchorX: number;
+    prevSpeedMs: number;
+    pitchRad: number;
+    maxTiltRad: number;
+    maxLateralVel: number;
+    lastBridgeJointIdx: number;
+    jointBumpTimerSec: number;
+    screenShakeSec: number;
+    screenShakeMag: number;
+    slipstreamFactor: number;
+    slipstreamLeadDistanceM: number | null;
+    slipstreamLeadLane: number | null;
     lateralY: number;
     lateralVelocity: number;
     sparks: GuardrailSpark[];
@@ -186,6 +196,18 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
     };
   }>({
     playerState: createInitialVehicleState(car, playerPerf, 92, 2),
+    playerAnchorX: 212,
+    prevSpeedMs: 60 / 3.6,
+    pitchRad: 0,
+    maxTiltRad: (3.6 * Math.PI) / 180,
+    maxLateralVel: 2.15,
+    lastBridgeJointIdx: 0,
+    jointBumpTimerSec: 0,
+    screenShakeSec: 0,
+    screenShakeMag: 0,
+    slipstreamFactor: 0,
+    slipstreamLeadDistanceM: null,
+    slipstreamLeadLane: null,
     lateralY: 1.0,
     lateralVelocity: 0,
     sparks: [],
@@ -248,32 +270,57 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
         perfRef.current
       );
       if (shifted && delta > 0) {
+        sim.pitchRad = Math.max(-0.028, sim.pitchRad - 0.008);
         if (perfRef.current.maxBoostPsi > 0 && prevBoost > 2.5) {
           soundEngine.playTurboBov(prevBoost);
         }
         if (sim.playerState.backfireTimerSec > 0.18) {
           soundEngine.playExhaustBackfire();
         }
+      } else if (shifted && delta < 0 && sim.playerState.gear >= 1) {
+        const gearRatio =
+          carRef.current.gearbox.gearRatios[sim.playerState.gear - 1] ?? 1;
+        const totalRatio = gearRatio * carRef.current.gearbox.finalDrive;
+        const wheelRpm =
+          (sim.playerState.speedMs / (2 * Math.PI * carRef.current.wheelRadiusM)) *
+          60;
+        const coupledRpm = wheelRpm * totalRatio;
+        const redline = perfRef.current.effectiveEngine.redlineRpm;
+        sim.playerState.rpm = Math.min(
+          redline * 0.96,
+          Math.max(sim.playerState.rpm, coupledRpm * 1.08 + 420)
+        );
+        soundEngine.playDownshiftBlip(sim.playerState.speedMs * 3.6);
       }
     },
     [ensureAudio]
   );
 
-  const handleFlashHeadlightsRollRace = useCallback(() => {
+  const handleFlashHeadlights = useCallback(() => {
     ensureAudio();
     const sim = simRef.current;
     sim.headlightFlashSec = 0.6;
-    if (sim.rollState !== 'alongside' || !sim.rivalState || !sim.rivalCar) return;
+    if (sim.rollState === 'alongside' && sim.rivalState && sim.rivalCar) {
+      const rollingSpeedMs = Math.max(sim.playerState.speedMs, 60 / 3.6);
+      sim.playerState.speedMs = rollingSpeedMs;
+      sim.rivalState.speedMs = rollingSpeedMs;
+      sim.rivalState.distanceM = sim.playerState.distanceM;
+      sim.rivalState.gear = Math.max(2, sim.playerState.gear);
+      sim.rollState = 'countdown';
+      sim.rollCountdownSec = 3.0;
+      sim.lastCountdownInt = 4;
+      pushPopup('SELEKTÖR! ROLL YARIŞ BAŞLIYOR!', '#fde047');
+      return;
+    }
 
-    const rollingSpeedMs = Math.max(sim.playerState.speedMs, 60 / 3.6);
-    sim.playerState.speedMs = rollingSpeedMs;
-    sim.rivalState.speedMs = rollingSpeedMs;
-    sim.rivalState.distanceM = sim.playerState.distanceM;
-    sim.rivalState.gear = Math.max(2, sim.playerState.gear);
-    sim.rollState = 'countdown';
-    sim.rollCountdownSec = 3.0;
-    sim.lastCountdownInt = 4;
-    pushPopup('SELEKTÖR! ROLL YARIŞ BAŞLIYOR!', '#fde047');
+    const yieldedCar = triggerHighBeamYield(
+      sim.traffic,
+      sim.playerState.distanceM,
+      sim.lateralY
+    );
+    if (yieldedCar) {
+      pushPopup('SELEKTÖR! ÖNDEKİ ARAÇ YOL VERİYOR', '#fde047');
+    }
   }, [ensureAudio, pushPopup]);
 
   // Reset cruise cleanly when active car changes
@@ -281,10 +328,31 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
     const sim = simRef.current;
     sim.playerState = createInitialVehicleState(car, playerPerf, 92, 2);
     sim.playerState.speedMs = 60 / 3.6;
+    sim.playerAnchorX = 212;
+    sim.prevSpeedMs = 60 / 3.6;
+    sim.pitchRad = 0;
+    sim.lastBridgeJointIdx = 0;
+    sim.jointBumpTimerSec = 0;
+    sim.screenShakeSec = 0;
+    sim.slipstreamFactor = 0;
+    sim.slipstreamLeadDistanceM = null;
+    sim.slipstreamLeadLane = null;
     sim.lateralY = 1.0;
     sim.lateralVelocity = 0;
     sim.sparks = [];
     sim.traffic = [];
+    // Seed initial spread traffic ahead across lanes so expressway immediately feels alive
+    for (let k = 0; k < 3; k++) {
+      const lanePick = (k % 3) as 0 | 1 | 2;
+      const spawned = spawnTrafficCar(
+        sim.nextTrafficId++,
+        sim.playerState.distanceM + k * 24 - 22,
+        sim.traffic,
+        Math.random,
+        lanePick
+      );
+      if (spawned) sim.traffic.push(spawned);
+    }
     sim.comboCount = 0;
     sim.comboTimerSec = 0;
     sim.rollState = 'none';
@@ -334,7 +402,7 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
         simRef.current.keys.nos = true;
         setNosPressed(true);
       } else if (key === 'f' && !e.repeat) {
-        handleFlashHeadlightsRollRace();
+        handleFlashHeadlights();
       }
     };
 
@@ -388,7 +456,7 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [ensureAudio, handleShift, handleFlashHeadlightsRollRace]);
+  }, [ensureAudio, handleShift, handleFlashHeadlights]);
 
   // 60 FPS Continuous Highway Simulation Loop
   useEffect(() => {
@@ -412,7 +480,7 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
       const count = speedMs > 30 ? 3 : 2;
       for (let i = 0; i < count; i++) {
         sim.sparks.push({
-          x: 155 + Math.random() * 88,
+          x: sim.playerAnchorX - 42 + Math.random() * 88,
           y: sparkY + (Math.random() - 0.5) * 4,
           vx: -140 - speedMs * 4.2 - Math.random() * 90,
           vy: (isTopWall ? 1 : -1) * (18 + Math.random() * 54),
@@ -430,27 +498,30 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
         const sim = simRef.current;
         const pCar = carRef.current;
         const pPerf = perfRef.current;
+        const playerSpeedKmhPre = sim.playerState.speedMs * 3.6;
 
-        // 1. Smooth Continuous Analog Lateral Steering Physics
+        // 1. Speed-Sensitive & Mod-Driven Continuous Analog Lateral Steering
+        const handling = computeHighwayHandlingParams(
+          playerSpeedKmhPre,
+          pPerf.tireGripMu,
+          pCar.equippedPartIds.suspension
+        );
+        sim.maxTiltRad = handling.maxTiltRad;
+        sim.maxLateralVel = handling.maxLateralVel;
+
         const steerUp = sim.keys.steerUp || sim.pointer.steerUp;
         const steerDown = sim.keys.steerDown || sim.pointer.steerDown;
         const steerInput = (steerDown ? 1 : 0) - (steerUp ? 1 : 0);
 
-        // Steering responsiveness scales gently with road speed
-        const speedResponsiveness = Math.max(
-          0.35,
-          Math.min(1.0, sim.playerState.speedMs / 16)
-        );
-
         if (steerInput !== 0) {
-          sim.lateralVelocity += steerInput * LATERAL_ACCEL * speedResponsiveness * dt;
+          sim.lateralVelocity += steerInput * handling.lateralAccel * dt;
           sim.lateralVelocity = Math.max(
-            -MAX_LATERAL_VEL,
-            Math.min(MAX_LATERAL_VEL, sim.lateralVelocity)
+            -handling.maxLateralVel,
+            Math.min(handling.maxLateralVel, sim.lateralVelocity)
           );
         } else {
-          // Realistic tire lateral damping: settles smoothly onto current line with zero snap
-          sim.lateralVelocity *= Math.exp(-LATERAL_DAMPING * dt);
+          // Tire & suspension lateral damping: settles cleanly onto current lane line
+          sim.lateralVelocity *= Math.exp(-handling.lateralDamping * dt);
           if (Math.abs(sim.lateralVelocity) < 0.015) {
             sim.lateralVelocity = 0;
           }
@@ -513,12 +584,36 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
           }
         }
 
-        // 2. Step Player Longitudinal Vehicle Physics
+        if (sim.jointBumpTimerSec > 0) {
+          sim.jointBumpTimerSec = Math.max(0, sim.jointBumpTimerSec - dt);
+        }
+        if (sim.screenShakeSec > 0) {
+          sim.screenShakeSec = Math.max(0, sim.screenShakeSec - dt);
+        }
+
+        // 2. Step Player Longitudinal Vehicle Physics + Slipstream + Squat/Dive
         const playerInput = {
           throttle: sim.keys.gas || sim.pointer.gas ? 1 : 0,
           brake: sim.keys.brake || sim.pointer.brake ? 1 : 0,
           nos: sim.keys.nos || sim.pointer.nos,
         };
+
+        const slipstream = computeSlipstreamFactor(
+          sim.playerState.distanceM,
+          sim.lateralY,
+          playerSpeedKmhPre,
+          sim.traffic,
+          sim.rivalState
+            ? {
+                distanceM: sim.rivalState.distanceM,
+                lane: sim.rivalVisualLane,
+                bodyStyle: sim.rivalCar?.bodyStyle ?? 'kanjo-coupe',
+              }
+            : null
+        );
+        sim.slipstreamFactor = slipstream.factor;
+        sim.slipstreamLeadDistanceM = slipstream.leadCarDistanceM;
+        sim.slipstreamLeadLane = slipstream.leadCarLane;
 
         sim.playerState.tireTempC = 92;
         if (
@@ -543,14 +638,51 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
             allowForwardMotion: true,
             raceDistanceM: 9_999_999,
             surfaceGripMultiplier: 1.0,
+            aeroDragMultiplier: slipstream.aeroDragMultiplier,
+            highwayEngineBraking: true,
           },
           pPerf
         );
 
+        if (
+          slipstream.extraAccelMs2 > 0 &&
+          playerInput.throttle > 0.25 &&
+          sim.rollState !== 'countdown'
+        ) {
+          sim.playerState.speedMs += slipstream.extraAccelMs2 * dt;
+        }
+
         // Hold smooth ~60 km/h rolling start pace during 3-2-1 countdown
         if (sim.rollState === 'countdown') {
-          const paceMs = Math.max(60 / 3.6, Math.min(72 / 3.6, sim.playerState.speedMs));
+          const paceMs = Math.max(
+            60 / 3.6,
+            Math.min(72 / 3.6, sim.playerState.speedMs)
+          );
           sim.playerState.speedMs = paceMs;
+        }
+
+        // Chassis Weight Transfer (Squat under accel, Dive under braking)
+        const longAccel = (sim.playerState.speedMs - sim.prevSpeedMs) / Math.max(0.001, dt);
+        sim.prevSpeedMs = sim.playerState.speedMs;
+        const accelNorm = Math.max(-0.5, Math.min(1.0, longAccel / 9.5));
+        const targetPitchRad =
+          playerInput.brake * 0.022 - Math.max(0, accelNorm) * 0.019;
+        sim.pitchRad += (targetPitchRad - sim.pitchRad) * Math.min(1, dt * 8.5);
+
+        const playerSpeedKmh = sim.playerState.speedMs * 3.6;
+
+        // Dynamic Speed Look-Ahead Camera
+        const targetAnchorX = computeLookAheadAnchorX(playerSpeedKmh);
+        sim.playerAnchorX += (targetAnchorX - sim.playerAnchorX) * Math.min(1, dt * 3.0);
+
+        // Periodic Viaduct Bridge Expansion Joint crossing thump & bump
+        const jointIdx = Math.floor(sim.playerState.distanceM / BRIDGE_JOINT_SPACING_M);
+        if (jointIdx > sim.lastBridgeJointIdx) {
+          sim.lastBridgeJointIdx = jointIdx;
+          if (sim.playerState.speedMs > 12) {
+            sim.jointBumpTimerSec = 0.14;
+            soundEngine.playBridgeJointThump(playerSpeedKmh);
+          }
         }
 
         // Update Web Audio engine synth
@@ -564,81 +696,78 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
           boostPsi: sim.playerState.boostPsi,
         });
 
-        // 3. Civilian Traffic Spawning, Continuous Collisions & Near-Miss Combos
+        // 3. Real HD Traffic Spawning, Smart AI, Accurate Hitboxes & Near-Miss Combos
         sim.spawnAccumSec += dt;
-        const spawnInterval = Math.max(0.75, 1.75 - (sim.playerState.speedMs / 65) * 0.8);
+        const spawnInterval = Math.max(
+          0.7,
+          1.72 - (sim.playerState.speedMs / 68) * 0.8
+        );
         if (sim.spawnAccumSec >= spawnInterval && sim.traffic.length < 7) {
           sim.spawnAccumSec = 0;
-          const lane = Math.floor(Math.random() * 3);
-          const spawnDist = sim.playerState.distanceM + 52 + Math.random() * 24;
-          const tooClose = sim.traffic.some(
-            (t) => t.lane === lane && Math.abs(t.distanceM - spawnDist) < 23
+          const spawned = spawnTrafficCar(
+            sim.nextTrafficId++,
+            sim.playerState.distanceM,
+            sim.traffic
           );
-          if (!tooClose) {
-            const style =
-              TRAFFIC_PALETTE[Math.floor(Math.random() * TRAFFIC_PALETTE.length)];
-            const laneBaseKmh = lane === 0 ? 88 : lane === 1 ? 72 : 58;
-            sim.traffic.push({
-              id: sim.nextTrafficId++,
-              lane,
-              distanceM: spawnDist,
-              speedMs: (laneBaseKmh + Math.random() * 10) / 3.6,
-              colorHex: style.body,
-              roofHex: style.roof,
-              kind: style.kind,
-              nearMissAwarded: false,
-            });
+          if (spawned) {
+            sim.traffic.push(spawned);
           }
         }
 
-        const playerSpeedKmh = sim.playerState.speedMs * 3.6;
+        stepTrafficVehicles(
+          sim.traffic,
+          sim.playerState.distanceM,
+          sim.lateralY,
+          dt
+        );
 
         for (let i = sim.traffic.length - 1; i >= 0; i--) {
           const tc = sim.traffic[i];
-          tc.distanceM += tc.speedMs * dt;
-
           const relDist = tc.distanceM - sim.playerState.distanceM;
-          if (relDist < -26 || relDist > 125) {
+          if (relDist < -32 || relDist > 135) {
             sim.traffic.splice(i, 1);
             continue;
           }
 
-          // Continuous lateral distance between player and traffic car
-          const lateralDist = Math.abs(sim.lateralY - tc.lane);
-          if (
-            lateralDist < 0.4 &&
-            Math.abs(relDist) < 3.5 &&
-            sim.collisionBlinkSec <= 0
-          ) {
+          const interaction = evaluateTrafficInteraction(
+            pCar.bodyStyle,
+            sim.playerState.distanceM,
+            sim.lateralY,
+            sim.playerState.speedMs,
+            tc
+          );
+
+          if (interaction.collided && sim.collisionBlinkSec <= 0) {
             sim.collisionBlinkSec = 1.25;
             sim.playerState.speedMs = Math.max(
               25 / 3.6,
               Math.min(sim.playerState.speedMs * 0.52, tc.speedMs * 0.85)
             );
+            sim.pitchRad = 0.026;
+            sim.screenShakeSec = 0.22;
+            sim.screenShakeMag = 2.4;
             sim.comboCount = 0;
             sim.comboTimerSec = 0;
             soundEngine.playExhaustBackfire();
             pushPopup('ÇARPIŞMA! KOMBO SIFIRLANDI', '#fb7185');
-            tc.distanceM = sim.playerState.distanceM + 5.2;
+            tc.distanceM = sim.playerState.distanceM + 6.2;
             continue;
           }
 
-          // Continuous Near-Miss Combo check: weave tightly past traffic above 100 km/s
-          if (
-            !tc.nearMissAwarded &&
-            playerSpeedKmh >= 100 &&
-            relDist < -1.4 &&
-            relDist > -6.5 &&
-            lateralDist >= 0.4 &&
-            lateralDist <= 1.22
-          ) {
+          if (interaction.nearMiss) {
             tc.nearMissAwarded = true;
             sim.comboCount = Math.min(5, sim.comboCount + 1);
             sim.comboTimerSec = 4.5;
             const bonus = 50 * sim.comboCount;
             sim.sessionCashEarned += bonus;
             onAddCashRef.current(bonus);
+            soundEngine.playNearMissWhoosh(interaction.closingSpeedKmh);
             soundEngine.playTreeBeep('amber');
+            sim.screenShakeSec = 0.16;
+            sim.screenShakeMag = Math.min(
+              1.9,
+              0.75 + interaction.closingSpeedKmh / 145
+            );
             const label =
               sim.comboCount > 1
                 ? `YAKIN GEÇİŞ! +${bonus} $ (x${sim.comboCount})`
@@ -803,6 +932,7 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
             nosMaxSec: sim.playerState.nosMaxSec,
             nosActive: sim.playerState.nosActive,
             lateralY: sim.lateralY,
+            isDrafting: sim.slipstreamFactor > 0.2,
             comboCount: sim.comboCount,
             comboTimerSec: sim.comboTimerSec,
             sessionCashEarned: sim.sessionCashEarned,
@@ -830,7 +960,8 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
             ? `${Math.max(1, Math.ceil(sim.rollCountdownSec))}...`
             : null;
         const tiltRad =
-          (sim.lateralVelocity / MAX_LATERAL_VEL) * MAX_STEER_TILT_RAD;
+          (sim.lateralVelocity / Math.max(0.5, sim.maxLateralVel)) *
+          sim.maxTiltRad;
         const steerUp = sim.keys.steerUp || sim.pointer.steerUp;
         const steerDown = sim.keys.steerDown || sim.pointer.steerDown;
         const turnSignal: 'up' | 'down' | null =
@@ -840,13 +971,43 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
               ? 'down'
               : null;
 
+        const speedKmh = sim.playerState.speedMs * 3.6;
+        const highSpeedMicroVib =
+          speedKmh > 200
+            ? Math.sin(elapsedSec * 52) *
+              Math.min(0.65, ((speedKmh - 200) / 140) * 0.65)
+            : 0;
+        const jointBump =
+          sim.jointBumpTimerSec > 0
+            ? Math.sin((sim.jointBumpTimerSec / 0.14) * Math.PI) * -0.9
+            : 0;
+
+        const shakeDecay = sim.screenShakeSec > 0 ? sim.screenShakeSec / 0.2 : 0;
+        const screenShakeX =
+          sim.screenShakeSec > 0
+            ? Math.sin(elapsedSec * 72) * sim.screenShakeMag * shakeDecay
+            : 0;
+        const screenShakeY =
+          sim.screenShakeSec > 0
+            ? Math.cos(elapsedSec * 86) * sim.screenShakeMag * 0.7 * shakeDecay
+            : 0;
+
         renderer.render(ctx, {
           playerCar: carRef.current,
           playerUpgrades: perfRef.current.visualUpgrades,
           playerState: sim.playerState,
+          playerAnchorX: sim.playerAnchorX,
           playerLateralY: sim.lateralY,
           playerTiltRad: tiltRad,
+          playerPitchRad: sim.pitchRad,
+          playerIsBraking: sim.keys.brake || sim.pointer.brake,
+          playerVibrationY: highSpeedMicroVib + jointBump,
+          screenShakeX,
+          screenShakeY,
           turnSignal,
+          slipstreamFactor: sim.slipstreamFactor,
+          slipstreamLeadDistanceM: sim.slipstreamLeadDistanceM,
+          slipstreamLeadLane: sim.slipstreamLeadLane,
           sparks: sim.sparks,
           collisionBlinkSec: sim.collisionBlinkSec,
           headlightFlashSec: sim.headlightFlashSec,
@@ -916,8 +1077,8 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
           className="pixel-canvas h-full w-full object-contain"
         />
 
-        {/* TOP-LEFT FLOATING COMBO & EARNINGS PILL */}
-        <div className="safe-pl pointer-events-none absolute top-2 left-2 z-20 flex items-center gap-2">
+        {/* TOP-LEFT FLOATING COMBO, EARNINGS & SLIPSTREAM HUD */}
+        <div className="safe-pl pointer-events-none absolute top-2 left-2 z-20 flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1 shadow-lg backdrop-blur-md">
             <div>
               <span className="font-mono text-sm font-bold text-emerald-400">
@@ -934,7 +1095,27 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
               +{hud.sessionCashEarned.toLocaleString('tr-TR')} $
             </div>
           </div>
+          {hud.isDrafting && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-cyan-400/85 bg-cyan-950/85 px-2.5 py-1 font-pixel text-[10px] tracking-wider text-cyan-200 shadow-lg backdrop-blur-md">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan-300" />
+              HAVA KORİDORU
+            </div>
+          )}
         </div>
+
+        {/* TOP-RIGHT HIGH-BEAM FLASH BUTTON (DESKTOP) */}
+        {!isTouchDevice && (
+          <div className="safe-pr pointer-events-auto absolute top-2 right-2 z-20">
+            <button
+              type="button"
+              onClick={handleFlashHeadlights}
+              title="Selektör (F) — Öndeki araçtan yol iste veya Roll Yarış başlat"
+              className="pixel-btn border-amber-400/75 bg-slate-950/80 px-2.5 py-1 font-pixel text-[10px] text-amber-300 shadow-lg backdrop-blur-md hover:border-amber-300 hover:bg-amber-400 hover:text-slate-950"
+            >
+              SELEKTÖR (F)
+            </button>
+          </div>
+        )}
 
         {/* TOP-CENTER ROLL RACE CALLOUT / PROGRESS / RESULT TOAST */}
         <div className="pointer-events-none absolute top-2 left-1/2 z-20 -translate-x-1/2">
@@ -947,7 +1128,7 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
               </div>
               <button
                 type="button"
-                onClick={handleFlashHeadlightsRollRace}
+                onClick={handleFlashHeadlights}
                 className="pixel-btn border-amber-300 bg-amber-500 px-2.5 py-1 font-pixel text-[10px] font-bold text-slate-950 hover:bg-amber-400"
               >
                 SELEKTÖR (ROLL)
@@ -1090,8 +1271,15 @@ export function HighwayScreen({ car, onAddCash }: HighwayScreenProps) {
               </button>
             </div>
 
-            {/* Right Edge: optional NOS, V-/V+ row, GAZ */}
+            {/* Right Edge: Selektör, optional NOS, V-/V+ row, GAZ */}
             <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+              <button
+                type="button"
+                onClick={handleFlashHeadlights}
+                className="pixel-btn flex h-9 w-16 touch-none select-none items-center justify-center rounded-lg border-amber-400/75 bg-slate-950/75 font-pixel text-[9px] text-amber-300 backdrop-blur-sm active:scale-95"
+              >
+                SELEKTÖR
+              </button>
               {hud.nosMaxSec > 0 && (
                 <button
                   type="button"

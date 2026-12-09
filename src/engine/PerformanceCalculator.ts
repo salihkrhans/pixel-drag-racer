@@ -1,5 +1,6 @@
 import { getEcuTuneSpec } from '../data/ecuTunes';
 import { PARTS_BY_ID, STOCK_EQUIPPED_PART_IDS } from '../data/partsCatalog';
+import { conditionPctToEfficiency } from '../data/usedPartsMarket';
 import type {
   Car,
   ComputedCarPerformance,
@@ -106,13 +107,21 @@ export function getTierRaceRewards(perfClass: PerformanceClass): {
 export function computeCarPerformance(
   car: Car,
   overridePartIds?: Partial<EquippedPartIds>,
-  overrideEcuTuneStage?: EcuTuneStage
+  overrideEcuTuneStage?: EcuTuneStage,
+  overridePartConditions?: Record<string, number>
 ): ComputedCarPerformance {
   const partIds: EquippedPartIds = {
     ...STOCK_EQUIPPED_PART_IDS,
     ...car.equippedPartIds,
     ...overridePartIds,
   };
+  const mergedConditions: Record<string, number> = {
+    ...(car.partConditions ?? {}),
+    ...(overridePartConditions ?? {}),
+  };
+  const effOf = (part: ShopPart): number =>
+    part.price <= 0 ? 1 : conditionPctToEfficiency(mergedConditions[part.id]);
+
   const ecuStage: EcuTuneStage = overrideEcuTuneStage ?? car.ecuTuneStage ?? 0;
   const ecuSpec = getEcuTuneSpec(ecuStage);
 
@@ -125,6 +134,27 @@ export function computeCarPerformance(
   const exhaustPart = PARTS_BY_ID[partIds.exhaust] ?? PARTS_BY_ID['exh-stock'];
   const weightPart = PARTS_BY_ID[partIds.weight] ?? PARTS_BY_ID['weight-stock'];
   const nosPart = PARTS_BY_ID[partIds.nos] ?? PARTS_BY_ID['nos-none'];
+  const intakePart =
+    PARTS_BY_ID[partIds.intake ?? STOCK_EQUIPPED_PART_IDS.intake] ??
+    PARTS_BY_ID['intake-stock'];
+  const ecuPart =
+    PARTS_BY_ID[partIds.ecu ?? STOCK_EQUIPPED_PART_IDS.ecu] ??
+    PARTS_BY_ID['ecu-stock'];
+  const catPart =
+    PARTS_BY_ID[partIds.catalytic ?? STOCK_EQUIPPED_PART_IDS.catalytic] ??
+    PARTS_BY_ID['cat-stock'];
+  const transPart =
+    PARTS_BY_ID[partIds.transmission ?? STOCK_EQUIPPED_PART_IDS.transmission] ??
+    PARTS_BY_ID['trans-stock'];
+  const drivePart =
+    PARTS_BY_ID[partIds.drivetrain ?? STOCK_EQUIPPED_PART_IDS.drivetrain] ??
+    PARTS_BY_ID['drive-stock'];
+  const suspPart =
+    PARTS_BY_ID[partIds.suspension ?? STOCK_EQUIPPED_PART_IDS.suspension] ??
+    PARTS_BY_ID['susp-stock'];
+  const brakePart =
+    PARTS_BY_ID[partIds.brakes ?? STOCK_EQUIPPED_PART_IDS.brakes] ??
+    PARTS_BY_ID['brake-stock'];
 
   let redlineDeltaRpm = 0;
   let weightDeltaKg = 0;
@@ -132,14 +162,28 @@ export function computeCarPerformance(
   let idealTempMinDeltaC = 0;
   let idealTempMaxDeltaC = 0;
   let backfireBonus = 0;
+  let shiftTimeDeltaMs = 0;
+  let drivetrainEffBonus = 0;
 
   for (const part of equippedParts) {
-    redlineDeltaRpm += part.redlineDeltaRpm;
+    const eff = effOf(part);
+    redlineDeltaRpm += Math.round(part.redlineDeltaRpm * eff);
     weightDeltaKg += part.weightDeltaKg;
-    tireGripBonus += part.tireGripBonus;
+    tireGripBonus += part.tireGripBonus * eff;
     idealTempMinDeltaC += part.idealTempMinDeltaC;
     idealTempMaxDeltaC += part.idealTempMaxDeltaC;
-    backfireBonus += part.backfireBonus;
+    backfireBonus += part.backfireBonus * eff;
+    shiftTimeDeltaMs += Math.round((part.shiftTimeDeltaMs ?? 0) * eff);
+    drivetrainEffBonus += (part.drivetrainEffBonus ?? 0) * eff;
+  }
+
+  const auxParts = [intakePart, ecuPart, catPart, transPart, drivePart, suspPart, brakePart];
+  let auxTorqueGainPct = 0;
+  let auxHighRpmGainPct = 0;
+  for (const p of auxParts) {
+    const eff = effOf(p);
+    auxTorqueGainPct += p.torqueGainPct * eff;
+    auxHighRpmGainPct += p.highRpmGainPct * eff;
   }
 
   const baseEngine = car.engine;
@@ -166,20 +210,29 @@ export function computeCarPerformance(
       Math.min(1, (scaledRpm - 2400) / 2600)
     );
 
-    // Combine multiplicative gains from engine, turbo, and exhaust
+    // Combine multiplicative gains from engine, turbo, exhaust, auxiliary GT7 mods, and ECU software
+    const engineEff = effOf(enginePart);
+    const turboEff = effOf(turboPart);
+    const exhaustEff = effOf(exhaustPart);
     const engineMult =
-      1 + enginePart.torqueGainPct + enginePart.highRpmGainPct * highRpmFactor;
+      1 +
+      (enginePart.torqueGainPct + enginePart.highRpmGainPct * highRpmFactor) *
+        engineEff;
     const turboMult =
       1 +
       (turboPart.torqueGainPct + turboPart.highRpmGainPct * highRpmFactor) *
-        turboSpoolFactor;
+        turboSpoolFactor *
+        turboEff;
     const exhaustMult =
-      1 + exhaustPart.torqueGainPct + exhaustPart.highRpmGainPct * highRpmFactor;
+      1 +
+      (exhaustPart.torqueGainPct + exhaustPart.highRpmGainPct * highRpmFactor) *
+        exhaustEff;
+    const auxMult = 1 + auxTorqueGainPct + auxHighRpmGainPct * highRpmFactor;
     const ecuMult =
       1 + ecuSpec.powerGainPct + ecuSpec.highRpmBonusPct * highRpmFactor;
 
     const torqueNm = Math.round(
-      pt.torqueNm * engineMult * turboMult * exhaustMult * ecuMult
+      pt.torqueNm * engineMult * turboMult * exhaustMult * auxMult * ecuMult
     );
     return { rpm: scaledRpm, torqueNm };
   });
@@ -208,26 +261,44 @@ export function computeCarPerformance(
     enginePart.tierIndex === 0 &&
     turboPart.tierIndex === 0 &&
     exhaustPart.tierIndex === 0 &&
+    auxParts.every((p) => p.tierIndex === 0) &&
     ecuStage === 0;
   const peakHorsepowerBg = isAllStock ? baseEngine.peakHorsepower : Math.round(peakBg);
 
-  const totalWeightKg = Math.max(760, Math.round(car.weightKg + weightDeltaKg));
-  const maxBoostPsi = turboPart.maxBoostPsi;
+  const totalWeightKg = Math.max(720, Math.round(car.weightKg + weightDeltaKg));
+  const maxBoostPsi =
+    turboPart.maxBoostPsi > 0
+      ? Math.max(1, Math.round(turboPart.maxBoostPsi * effOf(turboPart)))
+      : 0;
   const tireGripMu = BASE_TIRE_MU + tireGripBonus;
   const idealTireTempMinC = BASE_IDEAL_TEMP_MIN_C + idealTempMinDeltaC;
   const idealTireTempMaxC = BASE_IDEAL_TEMP_MAX_C + idealTempMaxDeltaC;
-  const nosBonusHp = nosPart.nosBonusHp;
+  const nosBonusHp =
+    nosPart.nosBonusHp > 0
+      ? Math.round(nosPart.nosBonusHp * effOf(nosPart))
+      : 0;
   const nosDurationSec = nosPart.nosDurationSec;
+  const effectiveShiftTimeMs = Math.max(
+    55,
+    Math.round(car.gearbox.shiftTimeMs + shiftTimeDeltaMs)
+  );
+  const effectiveDrivetrainEfficiency = Math.min(
+    0.96,
+    Number((car.gearbox.drivetrainEfficiency + drivetrainEffBonus).toFixed(3))
+  );
 
   // Dynamic Performance Index calibrated so stock starter = D 120,
-  // and full Stage 3 Stroker + 24 PSI Turbo + Drag Slicks + Carbon + 150 NOS = R2 840+
+  // and full Ultimate/Extreme builds reach high R2 / X ratings
   const basePowerToWeight = 185 / 1065; // ~0.1737 BG/kg
   const currentPowerToWeight = (peakHorsepowerBg + nosBonusHp * 0.45) / totalWeightKg;
   const powerWeightScore = (currentPowerToWeight / basePowerToWeight - 1) * 205;
   const gripScore = tireGripBonus * 175;
   const nosScore = nosBonusHp * 0.42;
+  const drivetrainScore = drivetrainEffBonus * 320 + Math.max(0, -shiftTimeDeltaMs) * 0.25;
 
-  const rawRating = Math.round(120 + powerWeightScore + gripScore + nosScore);
+  const rawRating = Math.round(
+    120 + powerWeightScore + gripScore + nosScore + drivetrainScore
+  );
   const performanceRating = Math.max(100, rawRating);
   const performanceClass = classifyPerformanceRating(performanceRating);
 
@@ -242,8 +313,16 @@ export function computeCarPerformance(
   };
 
   const exhaustLevel = Math.min(2, Math.max(0, exhaustPart.tierIndex)) as 0 | 1 | 2;
+  const turboIc = turboPart.visualCues?.intercoolerSize;
+  const intakeIc = intakePart.visualCues?.intercoolerSize;
+  const intercoolerSize: 'none' | 'medium' | 'large' =
+    turboIc === 'large' || intakeIc === 'large'
+      ? 'large'
+      : turboIc === 'medium' || intakeIc === 'medium'
+        ? 'medium'
+        : 'none';
   const visualUpgrades: ComputedCarPerformance['visualUpgrades'] = {
-    intercoolerSize: turboPart.visualCues?.intercoolerSize ?? 'none',
+    intercoolerSize,
     exhaustLevel,
     hasTitaniumExhaust: Boolean(exhaustPart.visualCues?.titaniumExhaust),
     hasCarbonHood: Boolean(weightPart.visualCues?.carbonHood),
@@ -268,6 +347,8 @@ export function computeCarPerformance(
     performanceRating,
     performanceClass,
     visualUpgrades,
+    effectiveShiftTimeMs,
+    effectiveDrivetrainEfficiency,
   };
 }
 
@@ -279,12 +360,28 @@ export interface PartStatDiff {
   psiDelta: number;
   nosHpDelta: number;
   redlineDelta: number;
+  shiftMsDelta: number;
   ratingDelta: number;
 }
 
-export function computePartStatDiff(car: Car, candidate: ShopPart): PartStatDiff {
+export function computePartStatDiff(
+  car: Car,
+  candidate: ShopPart,
+  candidateConditionPct?: number
+): PartStatDiff {
   const current = computeCarPerformance(car);
-  const next = computeCarPerformance(car, { [candidate.category]: candidate.id });
+  const overrideCond =
+    candidateConditionPct !== undefined
+      ? { [candidate.id]: candidateConditionPct }
+      : candidate.price > 0
+        ? { [candidate.id]: 100 }
+        : undefined;
+  const next = computeCarPerformance(
+    car,
+    { [candidate.category]: candidate.id },
+    undefined,
+    overrideCond
+  );
 
   return {
     bgDelta: next.peakHorsepowerBg - current.peakHorsepowerBg,
@@ -295,6 +392,9 @@ export function computePartStatDiff(car: Car, candidate: ShopPart): PartStatDiff
     nosHpDelta: next.nosBonusHp - current.nosBonusHp,
     redlineDelta:
       next.effectiveEngine.redlineRpm - current.effectiveEngine.redlineRpm,
+    shiftMsDelta:
+      (next.effectiveShiftTimeMs ?? car.gearbox.shiftTimeMs) -
+      (current.effectiveShiftTimeMs ?? car.gearbox.shiftTimeMs),
     ratingDelta: next.performanceRating - current.performanceRating,
   };
 }
