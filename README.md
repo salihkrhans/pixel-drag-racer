@@ -1,6 +1,13 @@
-# Piksel Drag Yarışçısı (Pixel Drag Racer) — v1.1
+# Piksel Drag Yarışçısı (Pixel Drag Racer) — v1.4
 
-**Pixel Car Racer** esintili, tarayıcı tabanlı 2D drag yarışı, otoyol sürüşü ve araç modifiye oyunu. Vite, React 19, TypeScript, Tailwind CSS v4, HTML5 2D Canvas ve Web Audio API ile geliştirilmiştir; **GitHub Pages** üzerinde doğrudan çalışacak şekilde yapılandırılmıştır.
+**Pixel Car Racer** esintili, tarayıcı ve Android APK tabanlı 2D drag yarışı, otoyol sürüşü ve araç modifiye oyunu. Vite, React 19, TypeScript, Tailwind CSS v4, HTML5 2D Canvas, Web Audio API ve Capacitor ile geliştirilmiştir; **GitHub Pages** ve **Android APK** üzerinde doğrudan çalışır.
+
+## Android APK İndir & Kur
+
+Doğrudan telefonuna kurup oynamak için son imzalı APK dosyasını GitHub Releases üzerinden indirebilirsin:
+
+- **Son Sürüm APK:** https://github.com/salihkrhans/pixel-drag-racer/releases/latest/download/PixelDragRacer-v1.4.apk
+- **Kurulum:** APK dosyasını indir, Android cihazında *"Bilinmeyen kaynaklardan uygulama yükleme"* iznini ver ve kur. (Tam ekran yatay modda açılır; LAN/Hotspot çok oyunculu için `YARIŞ → LAN / HOTSPOT` bölümünden PC sunucu IP'sini gir.)
 
 ## Öne Çıkan Özellikler
 
