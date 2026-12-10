@@ -4,10 +4,10 @@
 
 ## Android APK İndir & Kur
 
-> **Sürüm Notu:** Web sürümü **`v1.5.0`** olarak günceldir. Android için son imzalı derleme **`v1.4`** APK dosyasıdır (`v1.5.0` APK derlenip yüklenene kadar en güncel imzalı sürüm aşağıda doğrudan erişime açıktır). Güncel `v1.5.0` sürümünü telefon veya bilgisayarda anında oynamak için GitHub Pages üzerinden ya da PC'de `npm run host:build` ile yerel ağdan açabilirsin.
+Doğrudan telefonuna kurup oynamak için **`v1.5.0`** Android APK dosyasını GitHub Releases üzerinden indirebilirsin (debug imzalıdır; cihazında daha önce `v1.4` kuruluysa imza farkı nedeniyle güncelleme öncesi `v1.4` uygulamasını kaldırman gerekebilir):
 
-- **Tüm Sürümler & APK İndirme Sayfası:** https://github.com/salihkrhans/pixel-drag-racer/releases
-- **Mevcut İmzalı Android APK (`v1.4`):** https://github.com/salihkrhans/pixel-drag-racer/releases/download/v1.4/PixelDragRacer-v1.4.apk
+- **Android APK İndir (`v1.5.0`):** https://github.com/salihkrhans/pixel-drag-racer/releases/download/v1.5.0/PixelDragRacer-v1.5.0.apk
+- **Tüm Sürümler & Alternatif İndirme Sayfası:** https://github.com/salihkrhans/pixel-drag-racer/releases
 - **Kurulum:** APK dosyasını indir, Android cihazında *"Bilinmeyen kaynaklardan uygulama yükleme"* iznini ver ve kur. (Tam ekran yatay modda açılır; LAN/Hotspot çok oyunculu için sağ alttaki `LAN / HOTSPOT` butonundan veya `MENÜ → LAN / HOTSPOT` bölümünden PC sunucu IP'sini gir.)
 
 ## Öne Çıkan Özellikler (`v1.5.0`)
