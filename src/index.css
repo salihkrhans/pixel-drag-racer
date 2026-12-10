@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant landscape-sm (@media (max-height: 540px) and (min-width: 560px));
+
 @layer base {
   :root {
     --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;

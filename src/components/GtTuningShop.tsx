@@ -368,40 +368,40 @@ export function GtTuningShop({
       {/* =================================================================== */}
       {/* 1. GT7 CRIMSON ENGINEERING TOP HEADER BAR                           */}
       {/* =================================================================== */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-red-950 bg-gradient-to-r from-[#b80d0d] via-[#9f0909] to-[#7a0606] px-3 py-1.5 shadow-lg">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-red-950 bg-gradient-to-r from-[#b80d0d] via-[#9f0909] to-[#7a0606] px-3 py-1.5 shadow-lg landscape-sm:flex-nowrap landscape-sm:gap-1.5 landscape-sm:px-2 landscape-sm:py-1">
+        <div className="flex min-w-0 items-center gap-2 landscape-sm:gap-1.5">
           <button
             type="button"
             onClick={onExitInterior}
-            className="whitespace-nowrap rounded-md border border-white/30 bg-black/35 px-2.5 py-1 font-pixel text-[10px] tracking-wider text-white transition hover:border-white hover:bg-black/55"
+            className="whitespace-nowrap rounded-md border border-white/30 bg-black/35 px-2.5 py-1 font-pixel text-[10px] tracking-wider text-white transition hover:border-white hover:bg-black/55 landscape-sm:px-2 landscape-sm:py-0.5 landscape-sm:text-[9px]"
           >
             ‹ DIŞ OTOPARK
           </button>
 
           <div className="hidden items-center gap-2 sm:flex">
-            <span className="rounded bg-white/95 px-1.5 py-0.5 font-mono text-[10px] font-black tracking-tight text-[#8f0a0a]">
+            <span className="rounded bg-white/95 px-1.5 py-0.5 font-mono text-[10px] font-black tracking-tight text-[#8f0a0a] landscape-sm:text-[9px]">
               GT
             </span>
             <div className="leading-none">
-              <div className="font-pixel text-xs font-bold tracking-wider text-white">
+              <div className="whitespace-nowrap font-pixel text-xs font-bold tracking-wider text-white landscape-sm:text-[10px]">
                 PERFORMANS ATÖLYESİ
               </div>
-              <div className="mt-0.5 text-[9px] font-semibold tracking-widest text-red-100/80 uppercase">
+              <div className="mt-0.5 text-[9px] font-semibold tracking-widest text-red-100/80 uppercase landscape-sm:hidden">
                 PARÇA &amp; YAZILIM MÜHENDİSLİĞİ
               </div>
             </div>
           </div>
 
-          <div className="mx-0.5 hidden h-5 w-px bg-white/20 sm:block" />
+          <div className="mx-0.5 hidden h-5 w-px bg-white/20 sm:block landscape-sm:h-4" />
 
           {/* Compact Vehicle Switcher + Rename */}
-          <div className="flex items-center gap-1 rounded-md border border-white/20 bg-black/30 px-1.5 py-0.5">
+          <div className="flex items-center gap-1 rounded-md border border-white/20 bg-black/30 px-1.5 py-0.5 landscape-sm:px-1">
             <button
               type="button"
               disabled={!hasMultipleCars}
               onClick={() => onCycleCar(-1)}
               aria-label="Önceki Araç"
-              className={`flex h-6 w-6 items-center justify-center rounded text-sm font-bold ${
+              className={`flex h-6 w-6 items-center justify-center rounded text-sm font-bold landscape-sm:h-5 landscape-sm:w-5 landscape-sm:text-xs ${
                 hasMultipleCars
                   ? 'text-amber-300 hover:bg-white/15'
                   : 'cursor-not-allowed text-white/30'
@@ -409,10 +409,10 @@ export function GtTuningShop({
             >
               ‹
             </button>
-            <span className="max-w-[140px] truncate font-pixel text-[10px] text-white sm:max-w-[190px]">
+            <span className="max-w-[140px] truncate font-pixel text-[10px] text-white sm:max-w-[190px] landscape-sm:max-w-[92px] landscape-sm:text-[9px]">
               {car.name}
             </span>
-            <span className="rounded bg-black/45 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-300">
+            <span className="rounded bg-black/45 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-300 landscape-sm:px-1 landscape-sm:text-[8.5px]">
               {garageCars.length}/{totalGarageSlots}
             </span>
             <button
@@ -420,7 +420,7 @@ export function GtTuningShop({
               disabled={!hasMultipleCars}
               onClick={() => onCycleCar(1)}
               aria-label="Sonraki Araç"
-              className={`flex h-6 w-6 items-center justify-center rounded text-sm font-bold ${
+              className={`flex h-6 w-6 items-center justify-center rounded text-sm font-bold landscape-sm:h-5 landscape-sm:w-5 landscape-sm:text-xs ${
                 hasMultipleCars
                   ? 'text-amber-300 hover:bg-white/15'
                   : 'cursor-not-allowed text-white/30'
@@ -433,7 +433,7 @@ export function GtTuningShop({
               onClick={onOpenRename}
               title="Araç İsmini Değiştir"
               aria-label="Araç İsmini Değiştir"
-              className="ml-0.5 rounded px-1 py-0.5 text-[10px] text-white/80 hover:bg-white/15 hover:text-amber-200"
+              className="ml-0.5 rounded px-1 py-0.5 text-[10px] text-white/80 hover:bg-white/15 hover:text-amber-200 landscape-sm:text-[9px]"
             >
               ✎
             </button>
@@ -441,25 +441,25 @@ export function GtTuningShop({
         </div>
 
         {/* Right Quick Navigation Actions */}
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5 landscape-sm:gap-1">
           <button
             type="button"
             onClick={onGoToTuning}
-            className="whitespace-nowrap rounded-md border border-emerald-300/60 bg-black/35 px-2.5 py-1 font-pixel text-[10px] tracking-wider text-emerald-200 transition hover:bg-emerald-400 hover:text-slate-950"
+            className="whitespace-nowrap rounded-md border border-emerald-300/60 bg-black/35 px-2.5 py-1 font-pixel text-[10px] tracking-wider text-emerald-200 transition hover:bg-emerald-400 hover:text-slate-950 landscape-sm:px-2 landscape-sm:py-0.5 landscape-sm:text-[9px]"
           >
             MÜHENDİSLİK
           </button>
           <button
             type="button"
             onClick={onGoToHighway}
-            className="whitespace-nowrap rounded-md border border-cyan-300/60 bg-black/35 px-2.5 py-1 font-pixel text-[10px] tracking-wider text-cyan-200 transition hover:bg-cyan-400 hover:text-slate-950"
+            className="whitespace-nowrap rounded-md border border-cyan-300/60 bg-black/35 px-2.5 py-1 font-pixel text-[10px] tracking-wider text-cyan-200 transition hover:bg-cyan-400 hover:text-slate-950 landscape-sm:px-2 landscape-sm:py-0.5 landscape-sm:text-[9px]"
           >
             OTOBAN
           </button>
           <button
             type="button"
             onClick={onGoToRace}
-            className="whitespace-nowrap rounded-md border border-amber-300/80 bg-amber-400 px-3 py-1 font-pixel text-[10px] font-bold tracking-wider text-slate-950 shadow transition hover:bg-amber-300"
+            className="whitespace-nowrap rounded-md border border-amber-300/80 bg-amber-400 px-3 py-1 font-pixel text-[10px] font-bold tracking-wider text-slate-950 shadow transition hover:bg-amber-300 landscape-sm:px-2 landscape-sm:py-0.5 landscape-sm:text-[9px]"
           >
             PİSTE ÇIK →
           </button>
@@ -469,12 +469,12 @@ export function GtTuningShop({
       {/* =================================================================== */}
       {/* 2. BRUSHED-TITANIUM HORIZONTAL GT7 TIER TAB BAR                     */}
       {/* =================================================================== */}
-      <div className="flex shrink-0 items-stretch border-b border-slate-600/80 bg-gradient-to-b from-[#3a414d] to-[#2f3540] px-2 pt-1.5 shadow-inner">
+      <div className="flex shrink-0 items-stretch border-b border-slate-600/80 bg-gradient-to-b from-[#3a414d] to-[#2f3540] px-2 pt-1.5 shadow-inner landscape-sm:px-1.5 landscape-sm:pt-1">
         <button
           type="button"
           onClick={() => handleStepTab(-1)}
           aria-label="Önceki Kademe"
-          className="mr-1.5 mb-1.5 flex w-7 shrink-0 items-center justify-center rounded border border-slate-500/70 bg-slate-800/85 text-xs font-bold text-slate-200 hover:bg-slate-700"
+          className="mr-1.5 mb-1.5 flex w-7 shrink-0 items-center justify-center rounded border border-slate-500/70 bg-slate-800/85 text-xs font-bold text-slate-200 hover:bg-slate-700 landscape-sm:mr-1 landscape-sm:mb-1 landscape-sm:w-6"
         >
           ‹
         </button>
@@ -494,7 +494,7 @@ export function GtTuningShop({
                 }}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative shrink-0 whitespace-nowrap rounded-t-md px-3 py-1.5 font-pixel text-[10px] tracking-wider transition-all sm:px-3.5 sm:py-2 sm:text-[10.5px] ${
+                className={`relative shrink-0 whitespace-nowrap rounded-t-md px-3 py-1.5 font-pixel text-[10px] tracking-wider transition-all sm:px-3.5 sm:py-2 sm:text-[10.5px] landscape-sm:px-2.5 landscape-sm:py-1 landscape-sm:text-[9px] ${
                   isActive
                     ? 'z-10 border-t-2 border-t-[#ef4444] bg-[#5b6370] font-bold text-white shadow-[0_-2px_8px_rgba(0,0,0,0.28)]'
                     : isGtAuto
@@ -514,7 +514,7 @@ export function GtTuningShop({
           type="button"
           onClick={() => handleStepTab(1)}
           aria-label="Sonraki Kademe"
-          className="mb-1.5 ml-1.5 flex w-7 shrink-0 items-center justify-center rounded border border-slate-500/70 bg-slate-800/85 text-xs font-bold text-slate-200 hover:bg-slate-700"
+          className="mb-1.5 ml-1.5 flex w-7 shrink-0 items-center justify-center rounded border border-slate-500/70 bg-slate-800/85 text-xs font-bold text-slate-200 hover:bg-slate-700 landscape-sm:mb-1 landscape-sm:ml-1 landscape-sm:w-6"
         >
           ›
         </button>
@@ -523,13 +523,13 @@ export function GtTuningShop({
       {/* =================================================================== */}
       {/* 3. MAIN TWO-COLUMN GT7 STUDIO BODY                                  */}
       {/* =================================================================== */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row landscape-sm:flex-row">
         {/* LEFT / CENTER (~72%): BRUSHED-TITANIUM STUDIO TRAY OR GT AUTO */}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-gradient-to-b from-[#5b6370] via-[#505865] to-[#464e5a] text-slate-100">
           {/* Sub-bar showing current tier subtitle & installed count */}
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-700/65 bg-[#545c69]/95 px-3 py-1.5 text-[11px]">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-700/65 bg-[#545c69]/95 px-3 py-1.5 text-[11px] landscape-sm:px-2 landscape-sm:py-0.5 landscape-sm:text-[10px]">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="shrink-0 whitespace-nowrap rounded bg-[#990b0b]/90 px-1.5 py-0.5 font-pixel text-[10px] font-bold tracking-wider text-white shadow-sm">
+              <span className="shrink-0 whitespace-nowrap rounded bg-[#990b0b]/90 px-1.5 py-0.5 font-pixel text-[10px] font-bold tracking-wider text-white shadow-sm landscape-sm:px-1.5 landscape-sm:py-0 landscape-sm:text-[9px]">
                 {activeTabMeta.labelTr}
               </span>
               <span className="hidden text-slate-300 lg:inline">•</span>
@@ -595,9 +595,9 @@ export function GtTuningShop({
 
           {/* USED PARTS MARKET OR PERFORMANCE TIERS GRID */}
           {activeTab === 'used-parts' ? (
-            <div className="min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3.5">
+            <div className="min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3.5 landscape-sm:p-1.5">
               {usedPartsMarket.listings.length === 0 ? (
-                <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-3 rounded-xl border border-slate-600/80 bg-slate-900/90 p-6 text-center text-slate-200">
+                <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-3 rounded-xl border border-slate-600/80 bg-slate-900/90 p-6 text-center text-slate-200 landscape-sm:min-h-[140px] landscape-sm:p-3">
                   <div className="font-pixel text-xs text-amber-300">
                     SANAYİ TEZGAHI ŞU AN BOŞ
                   </div>
@@ -619,7 +619,7 @@ export function GtTuningShop({
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 landscape-sm:grid-cols-3 landscape-sm:gap-1.5">
                   {usedPartsMarket.listings.map((listing) => {
                     const part = PARTS_BY_ID[listing.partId];
                     if (!part) return null;
@@ -656,20 +656,20 @@ export function GtTuningShop({
                         }`}
                       >
                         {/* Top Row: Category + Discount + Condition/Ownership */}
-                        <div className="flex items-center justify-between gap-1 px-2.5 pt-2">
-                          <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[8.5px] font-bold tracking-wider text-slate-300">
+                        <div className="flex items-center justify-between gap-1 px-2.5 pt-2 landscape-sm:px-1.5 landscape-sm:pt-1">
+                          <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[8.5px] font-bold tracking-wider text-slate-300 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                             {PART_CATEGORY_SHORT_TR[part.category]}
                           </span>
                           <div className="flex items-center gap-1">
-                            <span className="rounded border border-emerald-400/70 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-emerald-300">
+                            <span className="rounded border border-emerald-400/70 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-emerald-300 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                               -%{listing.discountPct}
                             </span>
                             {isEquipped ? (
-                              <span className="rounded border border-sky-400/70 bg-sky-500/20 px-1.5 py-0.5 font-pixel text-[8px] font-bold text-sky-300">
+                              <span className="rounded border border-sky-400/70 bg-sky-500/20 px-1.5 py-0.5 font-pixel text-[8px] font-bold text-sky-300 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                                 TAKILI
                               </span>
                             ) : isOwned ? (
-                              <span className="rounded border border-sky-400/60 bg-sky-500/20 px-1.5 py-0.5 font-pixel text-[8px] text-sky-300">
+                              <span className="rounded border border-sky-400/60 bg-sky-500/20 px-1.5 py-0.5 font-pixel text-[8px] text-sky-300 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                                 SAHİP
                               </span>
                             ) : null}
@@ -677,44 +677,44 @@ export function GtTuningShop({
                         </div>
 
                         {/* Center Studio Hardware Image */}
-                        <div className="my-1 flex items-center justify-center px-2">
+                        <div className="my-1 flex items-center justify-center px-2 landscape-sm:my-0 landscape-sm:px-1">
                           <GtPartVisual
                             kind={part.visualKind}
                             tier={part.gtTier}
-                            className="h-14 w-28 transition-transform duration-200 group-hover:scale-105 sm:h-16"
+                            className="h-14 w-28 transition-transform duration-200 group-hover:scale-105 sm:h-16 landscape-sm:h-7 landscape-sm:w-16"
                           />
                         </div>
 
                         {/* Condition Bar + Seller Tag */}
-                        <div className="px-2.5 pb-1.5">
-                          <div className="flex items-center justify-between text-[9px]">
-                            <span className="font-semibold text-amber-200">
+                        <div className="px-2.5 pb-1.5 landscape-sm:px-1.5 landscape-sm:pb-0.5">
+                          <div className="flex items-center justify-between text-[9px] landscape-sm:text-[7.5px]">
+                            <span className="truncate font-semibold text-amber-200">
                               {listing.conditionLabelTr}
                             </span>
-                            <span className="font-mono font-bold text-slate-200">
+                            <span className="shrink-0 font-mono font-bold text-slate-200">
                               %{listing.conditionPct}
                             </span>
                           </div>
-                          <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800 landscape-sm:mt-0 landscape-sm:h-1">
                             <div
                               className={`h-full rounded-full ${condColor}`}
                               style={{ width: `${listing.conditionPct}%` }}
                             />
                           </div>
-                          <div className="mt-1 truncate text-[9px] text-slate-400">
+                          <div className="mt-1 truncate text-[9px] text-slate-400 landscape-sm:hidden">
                             {listing.sellerTagTr} • {listing.mileageKm.toLocaleString('tr-TR')} km
                           </div>
                         </div>
 
                         {/* Bottom Strip: Part Name + Strikethrough Original & Discounted Price */}
-                        <div className="border-t border-white/10 bg-black/40 px-2.5 py-2">
-                          <div className="line-clamp-2 min-h-[28px] text-[11px] font-semibold leading-tight text-slate-100">
+                        <div className="border-t border-white/10 bg-black/40 px-2.5 py-2 landscape-sm:px-1.5 landscape-sm:py-0.5">
+                          <div className="line-clamp-2 min-h-[28px] text-[11px] font-semibold leading-tight text-slate-100 landscape-sm:line-clamp-1 landscape-sm:min-h-0 landscape-sm:text-[9px]">
                             {part.nameTr}
                           </div>
-                          <div className="mt-1 flex items-center justify-between gap-1">
+                          <div className="mt-1 flex items-center justify-between gap-1 landscape-sm:mt-0">
                             <div className="flex items-baseline gap-1.5">
                               <span
-                                className={`font-mono text-[11px] font-bold tabular-nums ${
+                                className={`font-mono text-[11px] font-bold tabular-nums landscape-sm:text-[9.5px] ${
                                   isOwned
                                     ? 'text-sky-300'
                                     : canAfford
@@ -724,17 +724,17 @@ export function GtTuningShop({
                               >
                                 {listing.price.toLocaleString('tr-TR')} $
                               </span>
-                              <span className="font-mono text-[9px] text-slate-500 line-through tabular-nums">
+                              <span className="font-mono text-[9px] text-slate-500 line-through tabular-nums landscape-sm:text-[8px]">
                                 {part.price.toLocaleString('tr-TR')} $
                               </span>
                             </div>
                             {part.maxBoostPsi > 0 && (
-                              <span className="rounded bg-sky-950/90 px-1 py-0.5 font-mono text-[8.5px] font-bold text-sky-300">
+                              <span className="rounded bg-sky-950/90 px-1 py-0.5 font-mono text-[8.5px] font-bold text-sky-300 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                                 {part.maxBoostPsi} PSI
                               </span>
                             )}
                             {part.nosBonusHp > 0 && (
-                              <span className="rounded bg-cyan-950/90 px-1 py-0.5 font-mono text-[8.5px] font-bold text-cyan-300">
+                              <span className="rounded bg-cyan-950/90 px-1 py-0.5 font-mono text-[8.5px] font-bold text-cyan-300 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                                 +{part.nosBonusHp} NOS
                               </span>
                             )}
@@ -747,8 +747,8 @@ export function GtTuningShop({
               )}
             </div>
           ) : activeTab !== 'gt-auto' ? (
-            <div className="min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3.5">
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3.5 landscape-sm:p-1.5">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 landscape-sm:grid-cols-3 landscape-sm:gap-1.5">
                 {tierParts.map((part) => {
                   const equippedId =
                     car.equippedPartIds[part.category] ??
@@ -777,26 +777,26 @@ export function GtTuningShop({
                       }`}
                     >
                       {/* Top Row: Category Pill + Status Pill */}
-                      <div className="flex items-center justify-between gap-1 px-2.5 pt-2">
-                        <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[8.5px] font-bold tracking-wider text-slate-300">
+                      <div className="flex items-center justify-between gap-1 px-2.5 pt-2 landscape-sm:px-1.5 landscape-sm:pt-1">
+                        <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[8.5px] font-bold tracking-wider text-slate-300 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                           {PART_CATEGORY_SHORT_TR[part.category]}
                         </span>
                         <div className="flex items-center gap-1">
                           {isOwned && partCondition < 100 && (
-                            <span className="rounded border border-amber-400/70 bg-amber-500/20 px-1 py-0.5 font-mono text-[8px] font-bold text-amber-300">
+                            <span className="rounded border border-amber-400/70 bg-amber-500/20 px-1 py-0.5 font-mono text-[8px] font-bold text-amber-300 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                               %{partCondition}
                             </span>
                           )}
                           {isEquipped ? (
-                            <span className="rounded border border-emerald-400/70 bg-emerald-500/20 px-1.5 py-0.5 font-pixel text-[8px] font-bold text-emerald-300">
+                            <span className="rounded border border-emerald-400/70 bg-emerald-500/20 px-1.5 py-0.5 font-pixel text-[8px] font-bold text-emerald-300 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                               TAKILI
                             </span>
                           ) : isOwned ? (
-                            <span className="rounded border border-sky-400/60 bg-sky-500/20 px-1.5 py-0.5 font-pixel text-[8px] text-sky-300">
+                            <span className="rounded border border-sky-400/60 bg-sky-500/20 px-1.5 py-0.5 font-pixel text-[8px] text-sky-300 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                               SAHİP
                             </span>
                           ) : !canAfford ? (
-                            <span className="rounded bg-rose-950/80 px-1.5 py-0.5 font-mono text-[8px] text-rose-300">
+                            <span className="rounded bg-rose-950/80 px-1.5 py-0.5 font-mono text-[8px] text-rose-300 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                               KİLİTLİ
                             </span>
                           ) : null}
@@ -804,22 +804,22 @@ export function GtTuningShop({
                       </div>
 
                       {/* Center Studio Hardware Illustration */}
-                      <div className="my-1 flex items-center justify-center px-2">
+                      <div className="my-1 flex items-center justify-center px-2 landscape-sm:my-0 landscape-sm:px-1">
                         <GtPartVisual
                           kind={part.visualKind}
                           tier={part.gtTier}
-                          className="h-14 w-28 transition-transform duration-200 group-hover:scale-105 sm:h-16"
+                          className="h-14 w-28 transition-transform duration-200 group-hover:scale-105 sm:h-16 landscape-sm:h-8 landscape-sm:w-18"
                         />
                       </div>
 
                       {/* Bottom Strip: Part Name + Price */}
-                      <div className="border-t border-white/10 bg-black/35 px-2.5 py-2">
-                        <div className="line-clamp-2 min-h-[28px] text-[11px] font-semibold leading-tight text-slate-100">
+                      <div className="border-t border-white/10 bg-black/35 px-2.5 py-2 landscape-sm:px-1.5 landscape-sm:py-0.5">
+                        <div className="line-clamp-2 min-h-[28px] text-[11px] font-semibold leading-tight text-slate-100 landscape-sm:line-clamp-1 landscape-sm:min-h-0 landscape-sm:text-[9px]">
                           {part.nameTr}
                         </div>
-                        <div className="mt-1 flex items-center justify-between gap-1">
+                        <div className="mt-1 flex items-center justify-between gap-1 landscape-sm:mt-0">
                           <span
-                            className={`font-mono text-[11px] font-bold tabular-nums ${
+                            className={`font-mono text-[11px] font-bold tabular-nums landscape-sm:text-[9.5px] ${
                               isEquipped
                                 ? 'text-emerald-300'
                                 : canAfford || isOwned
@@ -832,12 +832,12 @@ export function GtTuningShop({
                               : `${part.price.toLocaleString('tr-TR')} $`}
                           </span>
                           {part.maxBoostPsi > 0 && (
-                            <span className="rounded bg-sky-950/90 px-1 py-0.5 font-mono text-[8.5px] font-bold text-sky-300">
+                            <span className="rounded bg-sky-950/90 px-1 py-0.5 font-mono text-[8.5px] font-bold text-sky-300 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                               {part.maxBoostPsi} PSI
                             </span>
                           )}
                           {part.nosBonusHp > 0 && (
-                            <span className="rounded bg-cyan-950/90 px-1 py-0.5 font-mono text-[8.5px] font-bold text-cyan-300">
+                            <span className="rounded bg-cyan-950/90 px-1 py-0.5 font-mono text-[8.5px] font-bold text-cyan-300 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                               +{part.nosBonusHp} NOS
                             </span>
                           )}
@@ -850,9 +850,9 @@ export function GtTuningShop({
             </div>
           ) : (
             /* GT AUTO (GÖRSEL): Live Studio Car Stage + Paint / Wheels / Stance / Caliper */
-            <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3 landscape-sm:gap-1.5 landscape-sm:p-2">
               {/* Live Interactive Workshop Canvas Preserving Full Metallic Shader & Wheel Parity */}
-              <div className="relative flex h-[54%] min-h-[210px] w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-700/80 bg-gradient-to-b from-[#171c26] to-[#0b0e16] shadow-xl">
+              <div className="relative flex h-[54%] min-h-[210px] w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-700/80 bg-gradient-to-b from-[#171c26] to-[#0b0e16] shadow-xl landscape-sm:h-[48%] landscape-sm:min-h-[115px]">
                 <div className="relative aspect-video h-full max-w-full overflow-hidden">
                   <StudioPreviewCanvas
                     car={car}
@@ -1067,11 +1067,11 @@ export function GtTuningShop({
         {/* =================================================================== */}
         {/* RIGHT (~28%): TECHNICAL SPECIFICATIONS & LIVE CAR PREVIEW SIDEBAR   */}
         {/* =================================================================== */}
-        <aside className="flex w-full shrink-0 flex-col justify-between gap-2 overflow-y-auto border-t border-slate-700/80 bg-[#12161f] p-2.5 text-slate-100 md:w-[300px] md:border-t-0 md:border-l lg:w-[330px] lg:p-3">
-          <div className="space-y-2.5">
+        <aside className="flex w-full shrink-0 flex-col justify-between gap-2 overflow-y-auto border-t border-slate-700/80 bg-[#12161f] p-2.5 text-slate-100 md:w-[300px] md:border-t-0 md:border-l lg:w-[330px] lg:p-3 landscape-sm:w-[254px] landscape-sm:gap-0.5 landscape-sm:border-t-0 landscape-sm:border-l landscape-sm:p-1">
+          <div className="space-y-2.5 landscape-sm:space-y-0.5">
             {/* Compact Live Car Preview Window when inspecting Parts Grid */}
             {activeTab !== 'gt-auto' && (
-              <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-slate-700/80 bg-[#090c12] shadow-inner">
+              <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-slate-700/80 bg-[#090c12] shadow-inner landscape-sm:aspect-auto landscape-sm:h-[42px]">
                 <StudioPreviewCanvas
                   car={car}
                   perf={currentPerf}
@@ -1080,30 +1080,30 @@ export function GtTuningShop({
                   entryTriggerId={entryTriggerId}
                   className="block h-full w-full object-contain"
                 />
-                <div className="pointer-events-none absolute bottom-1.5 left-2 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[9px] text-slate-300">
+                <div className="pointer-events-none absolute bottom-1.5 left-2 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[9px] text-slate-300 landscape-sm:bottom-0.5 landscape-sm:left-1 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px]">
                   {DRIVETRAIN_LABELS_TR[car.drivetrain]}
                 </div>
               </div>
             )}
 
             {/* Header: PP / Class Rating (Current -> Preview) + ECU Stage Pill */}
-            <div className="rounded-lg border border-slate-800 bg-[#171c27] p-2.5">
+            <div className="rounded-lg border border-slate-800 bg-[#171c27] p-2.5 landscape-sm:px-1.5 landscape-sm:py-0.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase landscape-sm:text-[7.5px]">
                   PERFORMANS PUANI (PP)
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span
-                    className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-950 ${currentClassTheme.bgClass} ${currentClassTheme.borderClass}`}
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-950 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[9px] ${currentClassTheme.bgClass} ${currentClassTheme.borderClass}`}
                   >
                     {currentPerf.performanceClass} {currentPerf.performanceRating}
                   </span>
                   {isPreviewDiff &&
                     previewPerf.performanceRating !== currentPerf.performanceRating && (
                       <>
-                        <span className="text-xs text-slate-400">→</span>
+                        <span className="text-xs text-slate-400 landscape-sm:text-[9px]">→</span>
                         <span
-                          className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-950 ${previewClassTheme.bgClass} ${previewClassTheme.borderClass}`}
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-950 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[9px] ${previewClassTheme.bgClass} ${previewClassTheme.borderClass}`}
                         >
                           {previewPerf.performanceClass} {previewPerf.performanceRating}
                         </span>
@@ -1112,8 +1112,8 @@ export function GtTuningShop({
                 </div>
               </div>
 
-              <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-800/90 pt-1.5 text-[10px]">
-                <span className={`rounded border px-1.5 py-0.5 font-bold ${getDrivetrainPillClass(car.drivetrain)}`}>
+              <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-800/90 pt-1.5 text-[10px] landscape-sm:mt-0.5 landscape-sm:pt-0.5 landscape-sm:text-[8px]">
+                <span className={`rounded border px-1.5 py-0.5 font-bold landscape-sm:px-1 landscape-sm:py-0 ${getDrivetrainPillClass(car.drivetrain)}`}>
                   {car.drivetrain}
                 </span>
                 <span className="font-mono text-slate-300">
@@ -1123,11 +1123,11 @@ export function GtTuningShop({
             </div>
 
             {/* Live Technical Spec Comparison Rows */}
-            <div className="rounded-lg border border-slate-800 bg-[#171c27] p-2.5">
-              <div className="mb-1.5 border-b border-slate-800 pb-1 font-pixel text-[10px] tracking-wider text-slate-300">
+            <div className="rounded-lg border border-slate-800 bg-[#171c27] p-2.5 landscape-sm:px-1.5 landscape-sm:py-0.5">
+              <div className="mb-1.5 border-b border-slate-800 pb-1 font-pixel text-[10px] tracking-wider text-slate-300 landscape-sm:hidden">
                 TEKNİK VERİLER {isPreviewDiff ? '(ÖNİZLEME)' : ''}
               </div>
-              <div className="space-y-1 text-[11px] tabular-nums">
+              <div className="space-y-1 text-[11px] tabular-nums landscape-sm:space-y-0 landscape-sm:text-[8px] landscape-sm:leading-[11px]">
                 <SpecDeltaRow
                   label="MAKS. GÜÇ"
                   current={`${currentPerf.peakHorsepowerBg} BG`}
@@ -1237,27 +1237,27 @@ export function GtTuningShop({
 
           {/* Bottom Focused Part Description & Buy/Equip/Refurbish Action CTA */}
           {activeTab === 'used-parts' && previewPart && previewUsedListing ? (
-            <div className="space-y-2 rounded-lg border border-amber-500/45 bg-[#171c27] p-2.5">
+            <div className="space-y-2 rounded-lg border border-amber-500/45 bg-[#171c27] p-2.5 landscape-sm:space-y-1 landscape-sm:p-1.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="truncate font-pixel text-[11px] text-white">
+                  <div className="truncate font-pixel text-[11px] text-white landscape-sm:text-[9.5px]">
                     {previewPart.nameTr}
                   </div>
-                  <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                  <div className="mt-0.5 text-[10px] leading-snug text-slate-400 landscape-sm:hidden">
                     {previewPart.descriptionTr}
                   </div>
                 </div>
                 <div className="shrink-0 text-right">
-                  <div className="font-mono text-xs font-bold text-amber-300">
+                  <div className="font-mono text-xs font-bold text-amber-300 landscape-sm:text-[10px]">
                     {previewUsedListing.price.toLocaleString('tr-TR')} $
                   </div>
-                  <div className="font-mono text-[9px] text-slate-500 line-through">
+                  <div className="font-mono text-[9px] text-slate-500 line-through landscape-sm:text-[8px]">
                     {previewPart.price.toLocaleString('tr-TR')} $
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-1 rounded border border-amber-500/30 bg-amber-950/30 px-2 py-1 text-[10px]">
+              <div className="flex flex-wrap items-center justify-between gap-1 rounded border border-amber-500/30 bg-amber-950/30 px-2 py-1 text-[10px] landscape-sm:px-1.5 landscape-sm:py-0.5 landscape-sm:text-[8.5px]">
                 <span className="font-semibold text-amber-200">
                   Kondisyon: %{previewUsedListing.conditionPct} ({previewUsedListing.conditionLabelTr})
                 </span>
@@ -1277,11 +1277,11 @@ export function GtTuningShop({
 
                 if (isOwned) {
                   return (
-                    <div className="space-y-1.5">
+                    <div className="space-y-1.5 landscape-sm:space-y-1">
                       <button
                         type="button"
                         disabled
-                        className="w-full cursor-not-allowed rounded-lg border border-sky-500/40 bg-sky-950/40 py-2 font-pixel text-[10px] font-bold tracking-wider text-sky-300"
+                        className="w-full cursor-not-allowed rounded-lg border border-sky-500/40 bg-sky-950/40 py-2 font-pixel text-[10px] font-bold tracking-wider text-sky-300 landscape-sm:py-1 landscape-sm:text-[9px]"
                       >
                         BU PARÇAYA ZATEN SAHİPSİN
                       </button>
@@ -1290,7 +1290,7 @@ export function GtTuningShop({
                           type="button"
                           disabled={cash < refurbCost}
                           onClick={() => onRefurbishPart(previewPart)}
-                          className={`w-full rounded-lg border py-1.5 font-pixel text-[10px] font-bold tracking-wider transition ${
+                          className={`w-full rounded-lg border py-1.5 font-pixel text-[10px] font-bold tracking-wider transition landscape-sm:py-1 landscape-sm:text-[9px] ${
                             cash >= refurbCost
                               ? 'border-amber-400 bg-amber-400 text-slate-950 hover:bg-amber-300'
                               : 'cursor-not-allowed border-slate-700 bg-slate-900 text-slate-500'
@@ -1308,7 +1308,7 @@ export function GtTuningShop({
                     type="button"
                     disabled={!canAffordUsed}
                     onClick={() => onBuyUsedPart(previewUsedListing)}
-                    className={`w-full rounded-lg border py-2 font-pixel text-[11px] font-bold tracking-wider transition ${
+                    className={`w-full rounded-lg border py-2 font-pixel text-[11px] font-bold tracking-wider transition landscape-sm:py-1.5 landscape-sm:text-[9.5px] ${
                       canAffordUsed
                         ? 'border-amber-400 bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 shadow-lg shadow-amber-900/30 hover:from-amber-400 hover:to-amber-300'
                         : 'cursor-not-allowed border-slate-700 bg-slate-900 text-slate-500'
@@ -1322,7 +1322,7 @@ export function GtTuningShop({
               })()}
             </div>
           ) : activeTab === 'used-parts' ? (
-            <div className="rounded-lg border border-slate-800 bg-[#171c27] p-2.5 text-[11px] text-slate-300">
+            <div className="rounded-lg border border-slate-800 bg-[#171c27] p-2.5 text-[11px] text-slate-300 landscape-sm:p-1.5 landscape-sm:text-[9.5px]">
               <div className="font-pixel text-[10px] text-amber-300">2. EL PARÇA PAZARI</div>
               <p className="mt-1 text-[10px] leading-snug text-slate-400">
                 Şu an aktif çıkma parça ilanı kalmadı. Soldaki Listeyi Yenile butonunu kullanabilir
@@ -1330,17 +1330,17 @@ export function GtTuningShop({
               </p>
             </div>
           ) : previewPart ? (
-            <div className="space-y-2 rounded-lg border border-slate-700/80 bg-[#171c27] p-2.5">
+            <div className="space-y-2 rounded-lg border border-slate-700/80 bg-[#171c27] p-2.5 landscape-sm:space-y-0.5 landscape-sm:p-1">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="truncate font-pixel text-[11px] text-white">
+                  <div className="truncate font-pixel text-[11px] text-white landscape-sm:text-[9px]">
                     {previewPart.nameTr}
                   </div>
-                  <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                  <div className="mt-0.5 text-[10px] leading-snug text-slate-400 landscape-sm:hidden">
                     {previewPart.descriptionTr}
                   </div>
                 </div>
-                <span className="shrink-0 font-mono text-xs font-bold text-amber-300">
+                <span className="shrink-0 font-mono text-xs font-bold text-amber-300 landscape-sm:text-[9.5px]">
                   {previewPart.price === 0
                     ? 'ÜCRETSİZ'
                     : `${previewPart.price.toLocaleString('tr-TR')} $`}
@@ -1363,9 +1363,9 @@ export function GtTuningShop({
                 const stockId = STOCK_EQUIPPED_PART_IDS[previewPart.category];
 
                 return (
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5 landscape-sm:space-y-0.5">
                     {isWorn && (
-                      <div className="flex items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-950/35 px-2 py-1 text-[10px]">
+                      <div className="flex items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-950/35 px-2 py-1 text-[10px] landscape-sm:px-1.5 landscape-sm:py-0.5 landscape-sm:text-[8.5px]">
                         <span className="font-semibold text-amber-200">
                           2. El Kondisyon: %{partCondition}
                         </span>
@@ -1380,7 +1380,7 @@ export function GtTuningShop({
                         type="button"
                         disabled={previewPart.id === stockId}
                         onClick={() => handlePrimaryPartAction(previewPart)}
-                        className={`w-full rounded-lg border py-2 font-pixel text-[11px] font-bold tracking-wider transition ${
+                        className={`w-full rounded-lg border py-2 font-pixel text-[11px] font-bold tracking-wider transition landscape-sm:py-1 landscape-sm:text-[9px] ${
                           previewPart.id === stockId
                             ? 'cursor-default border-emerald-500/50 bg-emerald-950/50 text-emerald-300'
                             : 'border-slate-600 bg-slate-800 text-slate-200 hover:border-rose-400 hover:text-rose-200'
@@ -1394,7 +1394,7 @@ export function GtTuningShop({
                       <button
                         type="button"
                         onClick={() => handlePrimaryPartAction(previewPart)}
-                        className="w-full rounded-lg border border-sky-400 bg-sky-500/25 py-2 font-pixel text-[11px] font-bold tracking-wider text-sky-200 transition hover:bg-sky-400 hover:text-slate-950"
+                        className="w-full rounded-lg border border-sky-400 bg-sky-500/25 py-2 font-pixel text-[11px] font-bold tracking-wider text-sky-200 transition hover:bg-sky-400 hover:text-slate-950 landscape-sm:py-1 landscape-sm:text-[9px]"
                       >
                         ARACA TAK
                       </button>
@@ -1403,7 +1403,7 @@ export function GtTuningShop({
                         type="button"
                         disabled={!canAfford}
                         onClick={() => handlePrimaryPartAction(previewPart)}
-                        className={`w-full rounded-lg border py-2 font-pixel text-[11px] font-bold tracking-wider transition ${
+                        className={`w-full rounded-lg border py-2 font-pixel text-[11px] font-bold tracking-wider transition landscape-sm:py-1 landscape-sm:text-[9px] ${
                           canAfford
                             ? 'border-red-400 bg-gradient-to-r from-[#dc2626] to-[#b91c1c] text-white shadow-lg shadow-red-900/40 hover:from-[#ef4444] hover:to-[#dc2626]'
                             : 'cursor-not-allowed border-slate-700 bg-slate-900 text-slate-500'
@@ -1420,7 +1420,7 @@ export function GtTuningShop({
                         type="button"
                         disabled={cash < refurbCost}
                         onClick={() => onRefurbishPart(previewPart)}
-                        className={`w-full rounded-lg border py-1.5 font-pixel text-[10px] font-bold tracking-wider transition ${
+                        className={`w-full rounded-lg border py-1.5 font-pixel text-[10px] font-bold tracking-wider transition landscape-sm:py-0.5 landscape-sm:text-[8.5px] ${
                           cash >= refurbCost
                             ? 'border-amber-400 bg-amber-400 text-slate-950 hover:bg-amber-300'
                             : 'cursor-not-allowed border-slate-700 bg-slate-900 text-slate-500'
@@ -1434,7 +1434,7 @@ export function GtTuningShop({
               })()}
             </div>
           ) : (
-            <div className="rounded-lg border border-slate-800 bg-[#171c27] p-2.5 text-[11px] text-slate-300">
+            <div className="rounded-lg border border-slate-800 bg-[#171c27] p-2.5 text-[11px] text-slate-300 landscape-sm:p-1.5 landscape-sm:text-[9.5px]">
               <div className="font-pixel text-[10px] text-amber-300">GT AUTO MODU</div>
               <p className="mt-1 text-[10px] leading-snug text-slate-400">
                 Soldaki sekmelerden boya, jant modelleri, fren kaliperi rengi, süspansiyon
@@ -1464,9 +1464,9 @@ function SpecDeltaRow({
   improved,
 }: SpecDeltaRowProps) {
   return (
-    <div className="flex items-center justify-between gap-2 border-b border-slate-800/60 pb-0.5 last:border-b-0 last:pb-0">
-      <span className="text-[10px] font-medium text-slate-400">{label}</span>
-      <div className="flex items-center gap-1.5 font-mono text-[11px]">
+    <div className="flex items-center justify-between gap-2 border-b border-slate-800/60 pb-0.5 last:border-b-0 last:pb-0 landscape-sm:gap-1 landscape-sm:border-b-0 landscape-sm:pb-0 landscape-sm:leading-[10px]">
+      <span className="text-[10px] font-medium text-slate-400 landscape-sm:text-[7.5px]">{label}</span>
+      <div className="flex items-center gap-1.5 font-mono text-[11px] landscape-sm:gap-1 landscape-sm:text-[8px]">
         <span className={changed ? 'text-slate-400' : 'font-semibold text-slate-100'}>
           {current}
         </span>

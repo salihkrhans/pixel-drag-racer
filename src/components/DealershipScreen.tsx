@@ -259,10 +259,16 @@ export function DealershipScreen({
     const container = carouselRef.current;
     const card = cardRefs.current[activeSelectedId];
     if (!container || !card) return;
-    const targetScrollLeft =
-      card.offsetLeft - container.clientWidth / 2 + card.offsetWidth / 2;
+    const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+    const targetScrollLeft = Math.max(
+      0,
+      Math.min(
+        maxScroll,
+        card.offsetLeft - container.clientWidth / 2 + card.offsetWidth / 2
+      )
+    );
     container.scrollTo({
-      left: Math.max(0, targetScrollLeft),
+      left: targetScrollLeft,
       behavior: 'smooth',
     });
   }, [activeSelectedId, activeTab, brandFilter]);
@@ -406,7 +412,7 @@ export function DealershipScreen({
     : null;
 
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-[1460px] flex-1 flex-col overflow-hidden p-1 sm:p-2">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-[1460px] flex-1 flex-col overflow-hidden p-1 landscape-sm:p-0.5 sm:p-2">
       {/* ================================================================= */}
       {/* GRAN TURISMO BRAND CENTRAL FULL-STAGE SHOWROOM CONTAINER          */}
       {/* ================================================================= */}
@@ -414,17 +420,17 @@ export function DealershipScreen({
         {/* --------------------------------------------------------------- */}
         {/* 1. TOP FROSTED-GLASS HEADER & MANUFACTURER EMBLEM STRIP         */}
         {/* --------------------------------------------------------------- */}
-        <header className="relative z-20 flex shrink-0 flex-col gap-1.5 border-b border-slate-700/60 bg-slate-950/75 px-3 py-2 backdrop-blur-md">
+        <header className="relative z-20 flex shrink-0 flex-col gap-1.5 border-b border-slate-700/60 bg-slate-950/75 px-3 py-2 backdrop-blur-md landscape-sm:gap-1 landscape-sm:px-2 landscape-sm:py-1">
           {/* Centered Pill Tabs Row + Contextual Stock Controls */}
-          <div className="relative flex flex-wrap items-center justify-center gap-2">
+          <div className="relative flex flex-wrap items-center justify-center gap-2 landscape-sm:flex-nowrap landscape-sm:justify-between landscape-sm:gap-1.5">
             <button
               type="button"
               onClick={onReturnGarage}
-              className="rounded-full border border-slate-700/80 bg-slate-900/85 px-3.5 py-2 font-pixel text-[10px] tracking-wider text-slate-200 transition-all hover:border-amber-400/70 hover:text-amber-300 lg:absolute lg:left-0"
+              className="whitespace-nowrap rounded-full border border-slate-700/80 bg-slate-900/85 px-3.5 py-2 font-pixel text-[10px] tracking-wider text-slate-200 transition-all hover:border-amber-400/70 hover:text-amber-300 lg:absolute lg:left-0 landscape-sm:static landscape-sm:shrink-0 landscape-sm:px-2.5 landscape-sm:py-1 landscape-sm:text-[9px]"
             >
               &lt; GARAJ
             </button>
-            <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2 landscape-sm:flex-nowrap landscape-sm:gap-1">
               {(
                 [
                   { id: 'new', label: 'SIFIR ARAÇLAR' },
@@ -438,7 +444,7 @@ export function DealershipScreen({
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`rounded-full px-5 py-2 font-pixel text-[11px] tracking-wider transition-all duration-300 ease-out ${
+                    className={`whitespace-nowrap rounded-full px-5 py-2 font-pixel text-[11px] tracking-wider transition-all duration-300 ease-out landscape-sm:px-2.5 landscape-sm:py-1 landscape-sm:text-[9px] ${
                       isActive
                         ? 'bg-gradient-to-r from-amber-500 to-amber-400 font-bold text-slate-950 shadow-lg shadow-amber-500/25'
                         : 'border border-slate-700/70 bg-slate-900/75 text-slate-300 hover:border-amber-400/50 hover:text-white'
@@ -452,9 +458,10 @@ export function DealershipScreen({
 
             {/* Tab 2 Stock Countdown & Manual Refresh (right-aligned on desktop) */}
             {activeTab === 'used' && (
-              <div className="flex flex-wrap items-center gap-2 lg:absolute lg:right-0">
-                <span className="rounded-full border border-cyan-500/50 bg-cyan-950/60 px-3 py-1 font-mono text-[11px] text-cyan-300">
-                  Yeni Stok: {usedMarket.racesUntilRefresh} Yarış Sonra
+              <div className="flex flex-wrap items-center gap-2 lg:absolute lg:right-0 landscape-sm:static landscape-sm:shrink-0 landscape-sm:flex-nowrap landscape-sm:gap-1">
+                <span className="whitespace-nowrap rounded-full border border-cyan-500/50 bg-cyan-950/60 px-3 py-1 font-mono text-[11px] text-cyan-300 landscape-sm:px-2 landscape-sm:py-0.5 landscape-sm:text-[9px]">
+                  <span className="landscape-sm:hidden">Yeni Stok: {usedMarket.racesUntilRefresh} Yarış Sonra</span>
+                  <span className="hidden landscape-sm:inline">Stok: {usedMarket.racesUntilRefresh} Yarış</span>
                 </span>
                 <button
                   type="button"
@@ -463,7 +470,7 @@ export function DealershipScreen({
                     onRefreshUsedMarket();
                     setFeedbackBanner('İkinci el ve proje pazarı stoğu yenilendi!');
                   }}
-                  className={`rounded-full border px-3 py-1 font-pixel text-[10px] transition-all ${
+                  className={`whitespace-nowrap rounded-full border px-3 py-1 font-pixel text-[10px] transition-all landscape-sm:px-2 landscape-sm:py-0.5 landscape-sm:text-[9px] ${
                     cash >= USED_MARKET_MANUAL_REFRESH_COST
                       ? 'border-amber-400/80 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
                       : 'cursor-not-allowed border-slate-800 bg-slate-900/70 text-slate-500'
@@ -476,7 +483,7 @@ export function DealershipScreen({
 
             {/* Tab 3 Appraisal Note (right-aligned on desktop) */}
             {activeTab === 'sell' && (
-              <span className="rounded-full border border-slate-700/70 bg-slate-900/80 px-3 py-1 font-mono text-[10px] text-slate-300 lg:absolute lg:right-0">
+              <span className="whitespace-nowrap rounded-full border border-slate-700/70 bg-slate-900/80 px-3 py-1 font-mono text-[10px] text-slate-300 lg:absolute lg:right-0 landscape-sm:hidden">
                 Ekspertiz: %65 Baz + %50 Parçalar
               </span>
             )}
@@ -484,18 +491,18 @@ export function DealershipScreen({
 
           {/* Manufacturer Emblem Strip (visible on SIFIR ARAÇLAR) */}
           {activeTab === 'new' && (
-            <div className="no-scrollbar flex items-center justify-start gap-1.5 overflow-x-auto px-0.5 py-1 xl:justify-center">
+            <div className="no-scrollbar flex items-center justify-start gap-1.5 overflow-x-auto px-0.5 py-1 xl:justify-center landscape-sm:gap-1 landscape-sm:py-0.5">
               <button
                 type="button"
                 onClick={() => setBrandFilter('ALL')}
-                className={`flex shrink-0 flex-col items-center justify-center gap-1 rounded-xl border px-3 py-1.5 transition-all duration-300 ease-out ${
+                className={`flex shrink-0 flex-col items-center justify-center gap-1 rounded-xl border px-3 py-1.5 transition-all duration-300 ease-out landscape-sm:flex-row landscape-sm:gap-1 landscape-sm:rounded-lg landscape-sm:px-2 landscape-sm:py-0.5 ${
                   brandFilter === 'ALL'
-                    ? 'scale-[1.03] border-amber-400 bg-amber-500/15 text-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.24)]'
+                    ? 'scale-[1.03] border-amber-400 bg-amber-500/15 text-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.24)] landscape-sm:scale-100'
                     : 'border-slate-800/90 bg-slate-900/65 text-slate-400 hover:border-slate-600 hover:text-slate-100'
                 }`}
               >
-                <BrandEmblemSvg brand="ALL" className="h-4 w-4" />
-                <span className="font-pixel text-[9px] tracking-wider">TÜMÜ</span>
+                <BrandEmblemSvg brand="ALL" className="h-4 w-4 landscape-sm:h-3 landscape-sm:w-3" />
+                <span className="font-pixel text-[9px] tracking-wider landscape-sm:text-[8.5px]">TÜMÜ</span>
               </button>
 
               {DEALERSHIP_BRANDS.map((brand) => {
@@ -505,14 +512,14 @@ export function DealershipScreen({
                     key={brand}
                     type="button"
                     onClick={() => setBrandFilter(brand)}
-                    className={`flex shrink-0 flex-col items-center justify-center gap-1 rounded-xl border px-3 py-1.5 transition-all duration-300 ease-out ${
+                    className={`flex shrink-0 flex-col items-center justify-center gap-1 rounded-xl border px-3 py-1.5 transition-all duration-300 ease-out landscape-sm:flex-row landscape-sm:gap-1 landscape-sm:rounded-lg landscape-sm:px-2 landscape-sm:py-0.5 ${
                       isSelected
-                        ? 'scale-[1.03] border-amber-400 bg-amber-500/15 text-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.24)]'
+                        ? 'scale-[1.03] border-amber-400 bg-amber-500/15 text-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.24)] landscape-sm:scale-100'
                         : 'border-slate-800/90 bg-slate-900/65 text-slate-400 hover:border-slate-600 hover:text-slate-100'
                     }`}
                   >
-                    <BrandEmblemSvg brand={brand} className="h-4 w-5" />
-                    <span className="font-pixel text-[9px] tracking-wider">{brand}</span>
+                    <BrandEmblemSvg brand={brand} className="h-4 w-5 landscape-sm:h-3 landscape-sm:w-3.5" />
+                    <span className="font-pixel text-[9px] tracking-wider landscape-sm:text-[8.5px]">{brand}</span>
                   </button>
                 );
               })}
@@ -522,10 +529,10 @@ export function DealershipScreen({
 
         {/* Floating Status Toast / Active Trade-In Pill */}
         {(feedbackBanner || (tradeInCar && activeTab !== 'sell')) && (
-          <div className="pointer-events-none absolute top-[128px] left-5 z-30 flex flex-wrap items-center gap-2">
+          <div className="pointer-events-none absolute top-[128px] left-5 z-30 flex flex-wrap items-center gap-2 landscape-sm:top-[64px] landscape-sm:left-2">
             {tradeInCar && activeTab !== 'sell' && (
-              <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-cyan-400/70 bg-slate-950/90 px-3.5 py-1 text-xs text-cyan-200 shadow-lg backdrop-blur-md">
-                <span className="font-pixel text-[10px]">
+              <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-cyan-400/70 bg-slate-950/90 px-3.5 py-1 text-xs text-cyan-200 shadow-lg backdrop-blur-md landscape-sm:px-2.5 landscape-sm:py-0.5 landscape-sm:text-[10px]">
+                <span className="font-pixel text-[10px] landscape-sm:text-[9px]">
                   AKTİF TAKAS: {tradeInCar.name} (-{tradeInCredit.toLocaleString('tr-TR')} $)
                 </span>
                 <button
@@ -538,7 +545,7 @@ export function DealershipScreen({
               </div>
             )}
             {feedbackBanner && (
-              <div className="rounded-full border border-emerald-400/80 bg-emerald-950/90 px-4 py-1 font-pixel text-[11px] text-emerald-200 shadow-lg backdrop-blur-md">
+              <div className="rounded-full border border-emerald-400/80 bg-emerald-950/90 px-4 py-1 font-pixel text-[11px] text-emerald-200 shadow-lg backdrop-blur-md landscape-sm:px-2.5 landscape-sm:py-0.5 landscape-sm:text-[9.5px]">
                 {feedbackBanner}
               </div>
             )}
@@ -548,9 +555,9 @@ export function DealershipScreen({
         {/* --------------------------------------------------------------- */}
         {/* 2. FULL-SCREEN SHOWROOM STAGE + RIGHT FLOATING SPEC PANEL       */}
         {/* --------------------------------------------------------------- */}
-        <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+        <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden landscape-sm:flex-row landscape-sm:overflow-hidden">
           {/* Unobstructed Full-Bleed 1280x720 HD Gran Turismo Showroom Canvas */}
-          <div className="relative h-52 w-full shrink-0 overflow-hidden bg-[#060911] sm:h-64 lg:h-full lg:flex-1">
+          <div className="relative h-52 w-full shrink-0 overflow-hidden bg-[#060911] sm:h-64 lg:h-full lg:flex-1 landscape-sm:h-full landscape-sm:flex-1">
             {showcaseCar ? (
               <ShowroomViewportCanvas
                 car={showcaseCar}
@@ -586,39 +593,39 @@ export function DealershipScreen({
 
           {/* Right Floating Frosted-Glass Spec, Paint & Purchase Panel */}
           {showcaseCar && showcasePerf && (
-            <aside className="z-20 flex w-full flex-col gap-2.5 border-t border-slate-700/70 bg-slate-950/85 p-3 backdrop-blur-md lg:absolute lg:top-3 lg:right-4 lg:max-h-[calc(100%-1.5rem)] lg:w-[324px] lg:overflow-y-auto lg:rounded-2xl lg:border lg:bg-slate-950/80 lg:p-3.5 lg:shadow-2xl">
+            <aside className="z-20 flex w-full flex-col gap-2.5 border-t border-slate-700/70 bg-slate-950/85 p-3 backdrop-blur-md lg:absolute lg:top-2.5 lg:right-3 lg:max-h-[calc(100%-1.25rem)] lg:w-[324px] lg:gap-1.5 lg:overflow-y-auto lg:rounded-2xl lg:border lg:bg-slate-950/80 lg:p-3 lg:shadow-2xl landscape-sm:static landscape-sm:h-full landscape-sm:w-[272px] landscape-sm:shrink-0 landscape-sm:justify-between landscape-sm:gap-0.5 landscape-sm:overflow-y-auto landscape-sm:rounded-none landscape-sm:border-t-0 landscape-sm:border-l landscape-sm:p-1">
               {/* Vehicle Header: Brand, Title, Engine Spec & Bold Amber Price */}
               <div
                 key={showcaseCar.id}
-                className="animate-fadeIn space-y-1.5 border-b border-slate-800/90 pb-2.5"
+                className="animate-fadeIn space-y-1.5 border-b border-slate-800/90 pb-2 lg:space-y-1 lg:pb-1.5 landscape-sm:space-y-0.5 landscape-sm:pb-0.5"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start justify-between gap-2 landscape-sm:gap-1">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.14em] text-amber-400/90">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.14em] text-amber-400/90 landscape-sm:hidden">
                       <BrandEmblemSvg brand={showcaseBrand} className="h-3.5 w-3.5" />
                       <span>{showcaseBrand}</span>
                     </div>
-                    <h2 className="truncate font-pixel text-base text-white">
+                    <h2 className="truncate font-pixel text-base text-white landscape-sm:text-[11px] landscape-sm:leading-tight">
                       {showcaseCar.name}
                     </h2>
-                    <div className="truncate font-mono text-[11px] text-cyan-300">
+                    <div className="truncate font-mono text-[11px] text-cyan-300 landscape-sm:text-[9px] landscape-sm:leading-tight">
                       {showcaseEngineSpec}
                     </div>
                   </div>
 
                   <div className="shrink-0 text-right">
                     {activeTab === 'new' && isNewOwned ? (
-                      <span className="inline-block rounded-lg border border-emerald-500/60 bg-emerald-950/60 px-2 py-1 font-pixel text-[10px] text-emerald-300">
+                      <span className="inline-block rounded-lg border border-emerald-500/60 bg-emerald-950/60 px-2 py-1 font-pixel text-[10px] text-emerald-300 landscape-sm:px-1.5 landscape-sm:py-0.5 landscape-sm:text-[8.5px]">
                         GARAJDA
                       </span>
                     ) : (
                       <div>
                         {activeTab === 'used' && selectedUsedListing && (
-                          <div className="font-mono text-[10px] text-slate-500 line-through">
+                          <div className="font-mono text-[10px] text-slate-500 line-through landscape-sm:text-[8px]">
                             {selectedUsedListing.originalPrice.toLocaleString('tr-TR')} $
                           </div>
                         )}
-                        <div className="font-mono text-base font-extrabold text-amber-400">
+                        <div className="font-mono text-base font-extrabold text-amber-400 landscape-sm:text-[11px]">
                           {rawPrice.toLocaleString('tr-TR')} $
                         </div>
                       </div>
@@ -627,32 +634,32 @@ export function DealershipScreen({
                 </div>
 
                 {/* 4 Compact Top Status Badges: Class, Drivetrain, Condition, Region */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 landscape-sm:gap-1 landscape-sm:pt-0">
                   {badgeTheme && (
                     <span
-                      className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-950 ${badgeTheme.bgClass} ${badgeTheme.borderClass}`}
+                      className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-950 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[8px] ${badgeTheme.bgClass} ${badgeTheme.borderClass}`}
                     >
                       {showcasePerf.performanceClass} {showcasePerf.performanceRating}
                     </span>
                   )}
                   <span
-                    className={`rounded-md border px-1.5 py-0.5 font-pixel text-[9px] ${getDrivetrainBadgeStyle(
+                    className={`rounded-md border px-1.5 py-0.5 font-pixel text-[9px] landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[8px] ${getDrivetrainBadgeStyle(
                       showcaseCar.drivetrain
                     )}`}
                   >
                     {showcaseCar.drivetrain}
                   </span>
-                  <span className="rounded-md border border-slate-700/80 bg-slate-900/90 px-1.5 py-0.5 font-mono text-[9px] text-slate-200">
+                  <span className="rounded-md border border-slate-700/80 bg-slate-900/90 px-1.5 py-0.5 font-mono text-[9px] text-slate-200 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[8px]">
                     {showcaseConditionBadge}
                   </span>
-                  <span className="rounded-md border border-cyan-500/50 bg-cyan-950/60 px-1.5 py-0.5 font-pixel text-[9px] text-cyan-300">
+                  <span className="rounded-md border border-cyan-500/50 bg-cyan-950/60 px-1.5 py-0.5 font-pixel text-[9px] text-cyan-300 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[8px]">
                     {showcaseRegion}
                   </span>
                 </div>
               </div>
 
               {/* 4 Horizontal Telemetry Progress Bars */}
-              <div className="space-y-2">
+              <div className="space-y-2 lg:space-y-1.5 landscape-sm:grid landscape-sm:grid-cols-2 landscape-sm:gap-x-2 landscape-sm:gap-y-0.5 landscape-sm:space-y-0">
                 <TelemetryProgressRow
                   icon="power"
                   label="Güç"
@@ -680,6 +687,7 @@ export function DealershipScreen({
                 <TelemetryProgressRow
                   icon="grip"
                   label="Kalkış Tutuşu"
+                  shortLabel="Tutuş"
                   valueText={`${computeLaunchGripScore(
                     showcaseCar,
                     showcasePerf.tireGripMu
@@ -691,7 +699,7 @@ export function DealershipScreen({
 
               {/* Compact AKTİF ARACINLA KIYASLA Delta Row (Tabs 1 & 2) OR Resale Appraisal (Tab 3) */}
               {activeTab !== 'sell' ? (
-                <div className="rounded-xl border border-slate-800/90 bg-slate-900/70 px-2.5 py-2">
+                <div className="rounded-xl border border-slate-800/90 bg-slate-900/70 px-2.5 py-2 landscape-sm:hidden">
                   <div className="mb-1.5 flex items-center justify-between text-[9px]">
                     <span className="font-pixel tracking-wider text-amber-400">
                       AKTİF ARACINLA KIYASLA
@@ -735,7 +743,7 @@ export function DealershipScreen({
                   })()}
                 </div>
               ) : (
-                <div className="space-y-1 rounded-xl border border-slate-800/90 bg-slate-900/70 px-3 py-2 font-mono text-[11px]">
+                <div className="space-y-1 rounded-xl border border-slate-800/90 bg-slate-900/70 px-3 py-2 font-mono text-[11px] landscape-sm:space-y-0.5 landscape-sm:px-2 landscape-sm:py-1 landscape-sm:text-[9.5px]">
                   <div className="flex justify-between text-slate-400">
                     <span>Baz Değer (%65):</span>
                     <span className="text-slate-200">
@@ -748,7 +756,7 @@ export function DealershipScreen({
                       {Math.round(sellCarAppraisal.partsValue * 0.5).toLocaleString('tr-TR')} $
                     </span>
                   </div>
-                  <div className="flex justify-between border-t border-slate-800 pt-1 font-bold text-amber-400">
+                  <div className="flex justify-between border-t border-slate-800 pt-1 font-bold text-amber-400 landscape-sm:pt-0.5">
                     <span>EKSPERTİZ DEĞERİ:</span>
                     <span>{sellCarAppraisal.resaleValue.toLocaleString('tr-TR')} $</span>
                   </div>
@@ -757,16 +765,16 @@ export function DealershipScreen({
 
               {/* 5 Circular Factory Paint Swatches (Tab 1) */}
               {activeTab === 'new' && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className="font-pixel tracking-wider text-slate-400">
+                <div className="space-y-1.5 landscape-sm:flex landscape-sm:items-center landscape-sm:justify-between landscape-sm:gap-1.5 landscape-sm:space-y-0">
+                  <div className="flex items-center justify-between text-[10px] landscape-sm:min-w-0">
+                    <span className="font-pixel tracking-wider text-slate-400 landscape-sm:hidden">
                       FABRİKA BOYASI
                     </span>
-                    <span className="font-medium text-slate-200">
+                    <span className="truncate font-medium text-slate-200 landscape-sm:text-[9px]">
                       {PAINT_PRESET_MAP[selectedPaintId].labelTr}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 landscape-sm:shrink-0 landscape-sm:gap-1 landscape-sm:rounded-lg landscape-sm:px-1.5 landscape-sm:py-0.5">
                     {selectedNewListing.factoryPaints.map((paintId) => {
                       const preset = PAINT_PRESET_MAP[paintId];
                       const isSelected = selectedPaintId === paintId;
@@ -781,9 +789,9 @@ export function DealershipScreen({
                               paintId,
                             })
                           }
-                          className={`h-7 w-7 rounded-full border border-white/20 transition-all duration-200 ease-out ${
+                          className={`h-7 w-7 rounded-full border border-white/20 transition-all duration-200 ease-out landscape-sm:h-3.5 landscape-sm:w-3.5 ${
                             isSelected
-                              ? 'scale-110 ring-2 ring-amber-400 ring-offset-2 ring-offset-slate-950'
+                              ? 'scale-110 ring-2 ring-amber-400 ring-offset-2 ring-offset-slate-950 landscape-sm:scale-105 landscape-sm:ring-offset-1'
                               : 'hover:scale-105 hover:border-white/60'
                           }`}
                           style={{ backgroundColor: preset.swatchHex }}
@@ -796,12 +804,12 @@ export function DealershipScreen({
 
               {/* Trade-In Selector & Wide Amber-Gold Action Button */}
               {activeTab !== 'sell' ? (
-                <div className="space-y-2 pt-0.5">
+                <div className="space-y-2 pt-0.5 landscape-sm:space-y-0.5 landscape-sm:pt-0">
                   {!(activeTab === 'new' && isNewOwned) && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 landscape-sm:gap-1.5">
                       <label
                         htmlFor="gt-brand-tradein"
-                        className="shrink-0 font-pixel text-[10px] text-slate-400"
+                        className="shrink-0 font-pixel text-[10px] text-slate-400 landscape-sm:text-[8.5px]"
                       >
                         TAKASLA:
                       </label>
@@ -811,7 +819,7 @@ export function DealershipScreen({
                         onChange={(e) =>
                           setTradeInCarId(e.target.value ? e.target.value : null)
                         }
-                        className="min-w-0 flex-1 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 font-mono text-[11px] text-slate-200 outline-none focus:border-amber-400"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 font-mono text-[11px] text-slate-200 outline-none focus:border-amber-400 landscape-sm:px-1.5 landscape-sm:py-0 landscape-sm:text-[9.5px]"
                       >
                         <option value="">Takas Yok</option>
                         {garageCars.map((gc) => {
@@ -830,7 +838,7 @@ export function DealershipScreen({
                     <button
                       type="button"
                       onClick={() => onSelectCarAndGoGarage(selectedNewListing.car.id)}
-                      className="w-full rounded-xl border border-cyan-400/80 bg-cyan-500/20 py-2.5 font-pixel text-xs font-bold tracking-wider text-cyan-200 transition-all hover:bg-cyan-500/30"
+                      className="w-full rounded-xl border border-cyan-400/80 bg-cyan-500/20 py-2.5 font-pixel text-xs font-bold tracking-wider text-cyan-200 transition-all hover:bg-cyan-500/30 landscape-sm:rounded-lg landscape-sm:py-1 landscape-sm:text-[9.5px]"
                     >
                       ARACI SEÇ VE GARAJA GİT →
                     </button>
@@ -839,7 +847,7 @@ export function DealershipScreen({
                       type="button"
                       disabled={!canAffordNet}
                       onClick={handleConfirmPurchase}
-                      className={`w-full rounded-xl py-2.5 font-pixel text-xs font-extrabold tracking-wider transition-all ${
+                      className={`w-full rounded-xl py-2.5 font-pixel text-xs font-extrabold tracking-wider transition-all landscape-sm:rounded-lg landscape-sm:py-1 landscape-sm:text-[9.5px] ${
                         canAffordNet
                           ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 shadow-lg shadow-amber-500/25 hover:from-amber-400 hover:to-amber-300'
                           : 'cursor-not-allowed border border-slate-800 bg-slate-900/80 text-slate-500'
@@ -856,7 +864,7 @@ export function DealershipScreen({
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <div className="grid grid-cols-2 gap-2 pt-0.5 landscape-sm:gap-1.5 landscape-sm:pt-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -865,7 +873,7 @@ export function DealershipScreen({
                         setActiveTab('new');
                       }
                     }}
-                    className={`rounded-xl border py-2.5 font-pixel text-[11px] font-bold tracking-wider transition-all ${
+                    className={`rounded-xl border py-2.5 font-pixel text-[11px] font-bold tracking-wider transition-all landscape-sm:rounded-lg landscape-sm:py-1.5 landscape-sm:text-[10px] ${
                       isSelectedSellCarTradeIn
                         ? 'border-cyan-400 bg-cyan-500/25 text-cyan-200'
                         : 'border-cyan-500/60 bg-slate-900/90 text-cyan-300 hover:border-cyan-400 hover:bg-cyan-950/60'
@@ -882,7 +890,7 @@ export function DealershipScreen({
                         ? 'Garajındaki son aracı satamazsın.'
                         : `${selectedSellCar.name} aracını ${sellCarAppraisal.resaleValue.toLocaleString('tr-TR')} $ karşılığında sat`
                     }
-                    className={`rounded-xl py-2.5 font-pixel text-[11px] font-extrabold tracking-wider transition-all ${
+                    className={`rounded-xl py-2.5 font-pixel text-[11px] font-extrabold tracking-wider transition-all landscape-sm:rounded-lg landscape-sm:py-1.5 landscape-sm:text-[10px] ${
                       isOnlyGarageCar
                         ? 'cursor-not-allowed border border-slate-800 bg-slate-900/70 text-slate-500'
                         : 'bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 shadow-lg shadow-amber-500/25 hover:from-amber-400 hover:to-amber-300'
@@ -899,14 +907,14 @@ export function DealershipScreen({
         {/* --------------------------------------------------------------- */}
         {/* 3. BOTTOM FROSTED-GLASS HORIZONTAL CAR CAROUSEL (ALL 3 TABS)    */}
         {/* --------------------------------------------------------------- */}
-        <footer className="relative z-20 shrink-0 border-t border-slate-700/60 bg-slate-950/85 px-12 py-1.5 backdrop-blur-md sm:px-14 sm:py-2">
+        <footer className="relative z-20 shrink-0 border-t border-slate-700/60 bg-slate-950/85 px-12 py-1.5 backdrop-blur-md sm:px-14 sm:py-2 landscape-sm:px-9 landscape-sm:py-0.5">
           {/* Circular Left Navigation Button */}
           <button
             type="button"
             aria-label="Önceki Araç"
             disabled={activeCarouselIds.length <= 1}
             onClick={() => stepCarousel(-1)}
-            className="absolute top-1/2 left-2.5 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-slate-600/80 bg-slate-900/90 text-xl font-bold text-slate-200 shadow-lg transition-all hover:border-amber-400 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-35"
+            className="absolute top-1/2 left-2.5 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-slate-600/80 bg-slate-900/90 text-xl font-bold text-slate-200 shadow-lg transition-all hover:border-amber-400 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-35 landscape-sm:left-1.5 landscape-sm:h-7 landscape-sm:w-7 landscape-sm:text-base"
           >
             ‹
           </button>
@@ -914,7 +922,7 @@ export function DealershipScreen({
           {/* Horizontal Single-Row Compact Side-Profile Car Strip */}
           <div
             ref={carouselRef}
-            className="scrollbar-none no-scrollbar relative flex items-stretch gap-3 overflow-x-auto scroll-smooth px-1 py-1.5"
+            className="scrollbar-none no-scrollbar relative flex items-stretch gap-3 overflow-x-auto scroll-smooth scroll-px-3 px-2 py-1.5 landscape-sm:gap-1.5 landscape-sm:px-2 landscape-sm:py-0.5"
           >
             {activeTab === 'new' &&
               filteredNewListings.map((listing) => {
@@ -930,25 +938,25 @@ export function DealershipScreen({
                     }}
                     type="button"
                     onClick={() => handleSelectCarouselItem(listing.id)}
-                    className={`flex w-44 shrink-0 flex-col justify-between gap-1.5 rounded-xl p-2.5 text-left transition-all duration-300 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                    className={`flex w-44 shrink-0 flex-col justify-between gap-1.5 rounded-xl p-2.5 text-left transition-all duration-300 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 landscape-sm:w-36 landscape-sm:gap-0.5 landscape-sm:rounded-lg landscape-sm:p-1 ${
                       isSelected
-                        ? 'scale-[1.03] border border-amber-400 bg-slate-900/95 ring-1 ring-amber-400/40 shadow-lg shadow-amber-500/20'
+                        ? 'scale-[1.03] border border-amber-400 bg-slate-900/95 ring-1 ring-amber-400/40 shadow-lg shadow-amber-500/20 landscape-sm:scale-100'
                         : 'border border-slate-800 bg-slate-950/75 hover:border-slate-600 hover:bg-slate-900/80'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400">
-                        <BrandEmblemSvg brand={listing.brand} className="h-3.5 w-4 shrink-0" />
+                      <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400 landscape-sm:gap-1 landscape-sm:text-[8.5px]">
+                        <BrandEmblemSvg brand={listing.brand} className="h-3.5 w-4 shrink-0 landscape-sm:h-2.5 landscape-sm:w-3" />
                         <span className="truncate">{listing.brand}</span>
                       </span>
                       <span
-                        className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-slate-950 ${theme.bgClass} ${theme.borderClass}`}
+                        className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-slate-950 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px] ${theme.bgClass} ${theme.borderClass}`}
                       >
                         {perf.performanceClass} {perf.performanceRating}
                       </span>
                     </div>
 
-                    <div className="overflow-hidden rounded-lg bg-gradient-to-b from-slate-950/60 to-slate-900/40 py-0.5">
+                    <div className="overflow-hidden rounded-lg bg-gradient-to-b from-slate-950/60 to-slate-900/40 py-0.5 landscape-sm:flex landscape-sm:h-[26px] landscape-sm:items-center landscape-sm:justify-center landscape-sm:py-0">
                       <CarThumbnailCanvas
                         car={listing.car}
                         paintOverrideId={isSelected ? selectedPaintId : undefined}
@@ -957,15 +965,15 @@ export function DealershipScreen({
                     </div>
 
                     <div>
-                      <div className="truncate text-xs font-semibold text-slate-100">
+                      <div className="truncate text-xs font-semibold text-slate-100 landscape-sm:text-[9.5px] landscape-sm:leading-tight">
                         {listing.car.name}
                       </div>
-                      <div className="mt-0.5 flex items-center justify-between font-mono">
-                        <span className="text-[11px] text-slate-400">
+                      <div className="mt-0.5 flex items-center justify-between font-mono landscape-sm:mt-0">
+                        <span className="text-[11px] text-slate-400 landscape-sm:text-[8.5px]">
                           {perf.peakHorsepowerBg} BG
                         </span>
                         <span
-                          className={`text-xs font-bold ${
+                          className={`text-xs font-bold landscape-sm:text-[9px] ${
                             owned ? 'text-emerald-400' : 'text-amber-400'
                           }`}
                         >
@@ -993,25 +1001,25 @@ export function DealershipScreen({
                     }}
                     type="button"
                     onClick={() => handleSelectCarouselItem(item.id)}
-                    className={`flex w-44 shrink-0 flex-col justify-between gap-1.5 rounded-xl p-2.5 text-left transition-all duration-300 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                    className={`flex w-44 shrink-0 flex-col justify-between gap-1.5 rounded-xl p-2.5 text-left transition-all duration-300 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 landscape-sm:w-36 landscape-sm:gap-0.5 landscape-sm:rounded-lg landscape-sm:p-1 ${
                       isSelected
-                        ? 'scale-[1.03] border border-amber-400 bg-slate-900/95 ring-1 ring-amber-400/40 shadow-lg shadow-amber-500/20'
+                        ? 'scale-[1.03] border border-amber-400 bg-slate-900/95 ring-1 ring-amber-400/40 shadow-lg shadow-amber-500/20 landscape-sm:scale-100'
                         : 'border border-slate-800 bg-slate-950/75 hover:border-slate-600 hover:bg-slate-900/80'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400">
-                        <BrandEmblemSvg brand={item.brand} className="h-3.5 w-4 shrink-0" />
+                      <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400 landscape-sm:gap-1 landscape-sm:text-[8.5px]">
+                        <BrandEmblemSvg brand={item.brand} className="h-3.5 w-4 shrink-0 landscape-sm:h-2.5 landscape-sm:w-3" />
                         <span className="truncate">{item.brand}</span>
                       </span>
                       <span
-                        className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-slate-950 ${theme.bgClass} ${theme.borderClass}`}
+                        className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-slate-950 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px] ${theme.bgClass} ${theme.borderClass}`}
                       >
                         {perf.performanceClass} {perf.performanceRating}
                       </span>
                     </div>
 
-                    <div className="overflow-hidden rounded-lg bg-gradient-to-b from-slate-950/60 to-slate-900/40 py-0.5">
+                    <div className="overflow-hidden rounded-lg bg-gradient-to-b from-slate-950/60 to-slate-900/40 py-0.5 landscape-sm:flex landscape-sm:h-[26px] landscape-sm:items-center landscape-sm:justify-center landscape-sm:py-0">
                       <CarThumbnailCanvas
                         car={item.car}
                         spriteVersion={spriteVersion}
@@ -1019,16 +1027,16 @@ export function DealershipScreen({
                     </div>
 
                     <div>
-                      <div className="truncate text-xs font-semibold text-slate-100">
+                      <div className="truncate text-xs font-semibold text-slate-100 landscape-sm:text-[9.5px] landscape-sm:leading-tight">
                         {item.car.name}
                       </div>
-                      <div className="mt-0.5 flex items-center justify-between font-mono">
-                        <span className="text-[11px] text-slate-400">
+                      <div className="mt-0.5 flex items-center justify-between font-mono landscape-sm:mt-0">
+                        <span className="text-[11px] text-slate-400 landscape-sm:text-[8.5px]">
                           {isProject
                             ? 'PROJE'
                             : `${Math.round(item.mileageKm / 1000)}k km`}
                         </span>
-                        <span className="text-xs font-bold text-amber-400">
+                        <span className="text-xs font-bold text-amber-400 landscape-sm:text-[9px]">
                           {item.price.toLocaleString('tr-TR')} $
                         </span>
                       </div>
@@ -1052,25 +1060,25 @@ export function DealershipScreen({
                     }}
                     type="button"
                     onClick={() => handleSelectCarouselItem(gc.id)}
-                    className={`flex w-44 shrink-0 flex-col justify-between gap-1.5 rounded-xl p-2.5 text-left transition-all duration-300 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                    className={`flex w-44 shrink-0 flex-col justify-between gap-1.5 rounded-xl p-2.5 text-left transition-all duration-300 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 landscape-sm:w-36 landscape-sm:gap-0.5 landscape-sm:rounded-lg landscape-sm:p-1 ${
                       isSelected
-                        ? 'scale-[1.03] border border-amber-400 bg-slate-900/95 ring-1 ring-amber-400/40 shadow-lg shadow-amber-500/20'
+                        ? 'scale-[1.03] border border-amber-400 bg-slate-900/95 ring-1 ring-amber-400/40 shadow-lg shadow-amber-500/20 landscape-sm:scale-100'
                         : 'border border-slate-800 bg-slate-950/75 hover:border-slate-600 hover:bg-slate-900/80'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400">
-                        <BrandEmblemSvg brand={brand} className="h-3.5 w-4 shrink-0" />
+                      <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400 landscape-sm:gap-1 landscape-sm:text-[8.5px]">
+                        <BrandEmblemSvg brand={brand} className="h-3.5 w-4 shrink-0 landscape-sm:h-2.5 landscape-sm:w-3" />
                         <span className="truncate">{brand}</span>
                       </span>
                       <span
-                        className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-slate-950 ${theme.bgClass} ${theme.borderClass}`}
+                        className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-slate-950 landscape-sm:px-1 landscape-sm:py-0 landscape-sm:text-[7.5px] ${theme.bgClass} ${theme.borderClass}`}
                       >
                         {perf.performanceClass} {perf.performanceRating}
                       </span>
                     </div>
 
-                    <div className="overflow-hidden rounded-lg bg-gradient-to-b from-slate-950/60 to-slate-900/40 py-0.5">
+                    <div className="overflow-hidden rounded-lg bg-gradient-to-b from-slate-950/60 to-slate-900/40 py-0.5 landscape-sm:flex landscape-sm:h-[26px] landscape-sm:items-center landscape-sm:justify-center landscape-sm:py-0">
                       <CarThumbnailCanvas
                         car={gc}
                         upgrades={perf.visualUpgrades}
@@ -1079,14 +1087,14 @@ export function DealershipScreen({
                     </div>
 
                     <div>
-                      <div className="truncate text-xs font-semibold text-slate-100">
+                      <div className="truncate text-xs font-semibold text-slate-100 landscape-sm:text-[9.5px] landscape-sm:leading-tight">
                         {gc.name}
                       </div>
-                      <div className="mt-0.5 flex items-center justify-between font-mono">
-                        <span className="text-[11px] text-slate-400">
+                      <div className="mt-0.5 flex items-center justify-between font-mono landscape-sm:mt-0">
+                        <span className="text-[11px] text-slate-400 landscape-sm:text-[8.5px]">
                           {gc.id === activeCar.id ? 'AKTİF' : `${perf.peakHorsepowerBg} BG`}
                         </span>
-                        <span className="text-xs font-bold text-amber-400">
+                        <span className="text-xs font-bold text-amber-400 landscape-sm:text-[9px]">
                           {appraisal.resaleValue.toLocaleString('tr-TR')} $
                         </span>
                       </div>
@@ -1102,7 +1110,7 @@ export function DealershipScreen({
             aria-label="Sonraki Araç"
             disabled={activeCarouselIds.length <= 1}
             onClick={() => stepCarousel(1)}
-            className="absolute top-1/2 right-2.5 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-slate-600/80 bg-slate-900/90 text-xl font-bold text-slate-200 shadow-lg transition-all hover:border-amber-400 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-35"
+            className="absolute top-1/2 right-2.5 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-slate-600/80 bg-slate-900/90 text-xl font-bold text-slate-200 shadow-lg transition-all hover:border-amber-400 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-35 landscape-sm:right-1.5 landscape-sm:h-7 landscape-sm:w-7 landscape-sm:text-base"
           >
             ›
           </button>
@@ -1119,6 +1127,7 @@ export function DealershipScreen({
 interface TelemetryProgressRowProps {
   icon: 'power' | 'torque' | 'weight' | 'grip';
   label: string;
+  shortLabel?: string;
   valueText: string;
   percent: number;
   gradientClass: string;
@@ -1127,20 +1136,28 @@ interface TelemetryProgressRowProps {
 function TelemetryProgressRow({
   icon,
   label,
+  shortLabel,
   valueText,
   percent,
   gradientClass,
 }: TelemetryProgressRowProps) {
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-[11px]">
-        <span className="flex items-center gap-1.5 text-slate-300">
+    <div className="space-y-1 landscape-sm:space-y-0.5">
+      <div className="flex items-center justify-between gap-1 text-[11px] landscape-sm:text-[9px]">
+        <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-300 landscape-sm:gap-1">
           <TelemetryIcon kind={icon} />
-          {label}
+          {shortLabel ? (
+            <>
+              <span className="landscape-sm:hidden">{label}</span>
+              <span className="hidden landscape-sm:inline">{shortLabel}</span>
+            </>
+          ) : (
+            label
+          )}
         </span>
-        <span className="font-mono font-bold text-slate-100">{valueText}</span>
+        <span className="whitespace-nowrap font-mono font-bold text-slate-100">{valueText}</span>
       </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-800">
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-800 landscape-sm:h-1">
         <div
           className={`h-full rounded-full bg-gradient-to-r transition-all duration-500 ease-out ${gradientClass}`}
           style={{ width: `${Math.max(5, Math.min(100, Math.round(percent)))}%` }}
@@ -1153,7 +1170,7 @@ function TelemetryProgressRow({
 function TelemetryIcon({ kind }: { kind: 'power' | 'torque' | 'weight' | 'grip' }) {
   if (kind === 'power') {
     return (
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-amber-400" fill="currentColor">
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-amber-400 landscape-sm:h-2.5 landscape-sm:w-2.5" fill="currentColor">
         <path d="M9.5 1.5L3.5 9h4l-1 5.5 6-7.5h-4l1-5.5z" />
       </svg>
     );
@@ -1162,7 +1179,7 @@ function TelemetryIcon({ kind }: { kind: 'power' | 'torque' | 'weight' | 'grip' 
     return (
       <svg
         viewBox="0 0 16 16"
-        className="h-3.5 w-3.5 text-cyan-400"
+        className="h-3.5 w-3.5 text-cyan-400 landscape-sm:h-2.5 landscape-sm:w-2.5"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.6"
@@ -1176,7 +1193,7 @@ function TelemetryIcon({ kind }: { kind: 'power' | 'torque' | 'weight' | 'grip' 
     return (
       <svg
         viewBox="0 0 16 16"
-        className="h-3.5 w-3.5 text-emerald-400"
+        className="h-3.5 w-3.5 text-emerald-400 landscape-sm:h-2.5 landscape-sm:w-2.5"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.5"
@@ -1189,7 +1206,7 @@ function TelemetryIcon({ kind }: { kind: 'power' | 'torque' | 'weight' | 'grip' 
   return (
     <svg
       viewBox="0 0 16 16"
-      className="h-3.5 w-3.5 text-amber-300"
+      className="h-3.5 w-3.5 text-amber-300 landscape-sm:h-2.5 landscape-sm:w-2.5"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.5"
@@ -1441,7 +1458,7 @@ function CarThumbnailCanvas({
       ref={canvasRef}
       width={360}
       height={122}
-      className="pixel-canvas mx-auto block aspect-[360/122] w-full"
+      className="pixel-canvas mx-auto block aspect-[360/122] w-full landscape-sm:h-full landscape-sm:w-auto"
     />
   );
 }
@@ -1516,7 +1533,7 @@ function ShowroomViewportCanvas({
       ref={canvasRef}
       width={SHOWROOM_WIDTH}
       height={SHOWROOM_HEIGHT}
-      className="pixel-canvas block h-full w-full object-cover"
+      className="pixel-canvas block h-full w-full object-cover landscape-sm:object-[35%_72%]"
     />
   );
 }

@@ -654,7 +654,7 @@ export default function App() {
     <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#0a0c10] text-slate-100">
       {/* Compact Single-Row Top Telemetry Bar */}
       <header className="safe-pt relative z-50 shrink-0 border-b border-[#2a3242] bg-[#0e1118]/95 shadow-[0_4px_18px_rgba(0,0,0,0.6)] backdrop-blur-md">
-        <div className="mx-auto flex h-11 w-full max-w-[1440px] items-center justify-between gap-2 px-2 sm:gap-3 sm:px-3">
+        <div className="mx-auto flex h-11 w-full max-w-[1440px] items-center justify-between gap-2 px-2 sm:gap-3 sm:px-3 landscape-sm:h-9">
           {/* Left: Compact Brand + Class Badge + Car Name */}
           <div className="flex min-w-0 items-center gap-2">
             <button
