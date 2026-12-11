@@ -112,7 +112,7 @@ export function LanLobbyModal({
   };
 
   const handleCreateRoom = async () => {
-    if (session.status !== 'connected') {
+    if (!client.isConnectedTo(hostInput)) {
       const ok = await client.connect(hostInput);
       if (!ok) return;
     }
@@ -121,7 +121,7 @@ export function LanLobbyModal({
 
   const handleJoinRoom = async () => {
     if (!joinCode.trim()) return;
-    if (session.status !== 'connected') {
+    if (!client.isConnectedTo(hostInput)) {
       const ok = await client.connect(hostInput);
       if (!ok) return;
     }
@@ -195,6 +195,11 @@ export function LanLobbyModal({
               type="text"
               value={hostInput}
               onChange={(e) => setHostInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  void handleConnect();
+                }
+              }}
               placeholder="192.168.43.1:3001"
               className="min-w-[180px] flex-1 rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
             />
@@ -288,6 +293,11 @@ export function LanLobbyModal({
                   maxLength={6}
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && joinCode.trim().length >= 3) {
+                      void handleJoinRoom();
+                    }
+                  }}
                   placeholder="KOD (ör. A7K2)"
                   className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm font-bold tracking-widest text-white uppercase outline-none focus:border-emerald-400"
                 />

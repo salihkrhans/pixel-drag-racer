@@ -83,6 +83,8 @@ async function startServer() {
     // Allow APK WebViews & local dev servers to query /api/lan-info cleanly
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       res.end();
@@ -140,7 +142,7 @@ async function startServer() {
 
   server.on('upgrade', (request, socket, head) => {
     const reqUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
-    if (reqUrl.pathname !== '/ws') {
+    if (reqUrl.pathname !== '/ws' && reqUrl.pathname !== '/ws/') {
       socket.destroy();
       return;
     }

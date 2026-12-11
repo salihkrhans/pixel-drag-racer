@@ -1,14 +1,22 @@
-# Piksel Drag Yarışçısı (Pixel Drag Racer) — v1.7.0
+# Piksel Drag Yarışçısı (Pixel Drag Racer) — v1.8.0
 
 **Pixel Car Racer** ve **Gran Turismo 7** esintili, tarayıcı ve Android APK tabanlı 2D drag yarışı, otoyol sürüşü ve araç modifiye oyunu. Vite, React 19, TypeScript, Tailwind CSS v4, HTML5 2D Canvas, Web Audio API ve Capacitor ile geliştirilmiştir; **GitHub Pages** ve **Android APK** üzerinde doğrudan çalışır.
 
 ## Android APK İndir & Kur
 
-Doğrudan telefonuna kurup oynamak için **`v1.7.0`** Android APK dosyasını GitHub Releases üzerinden indirebilirsin (debug imzalıdır; cihazında daha önce imzası farklı bir sürüm (`v1.4` vb.) kuruluysa güncelleme öncesi eski uygulamayı kaldırman gerekebilir):
+Doğrudan telefonuna kurup oynamak için **`v1.8.0`** Android APK dosyasını GitHub Releases üzerinden indirebilirsin (debug imzalıdır; cihazında daha önce imzası farklı bir sürüm (`v1.4` vb.) kuruluysa güncelleme öncesi eski uygulamayı kaldırman gerekebilir):
 
-- **Android APK İndir (`v1.7.0`):** https://github.com/salihkrhans/pixel-drag-racer/releases/download/v1.7.0/PixelDragRacer-v1.7.0.apk
+- **Android APK İndir (`v1.8.0`):** https://github.com/salihkrhans/pixel-drag-racer/releases/download/v1.8.0/PixelDragRacer-v1.8.0.apk
 - **Tüm Sürümler & Alternatif İndirme Sayfası:** https://github.com/salihkrhans/pixel-drag-racer/releases
 - **Kurulum:** APK dosyasını indir, Android cihazında *"Bilinmeyen kaynaklardan uygulama yükleme"* iznini ver ve kur. (Tam ekran yatay modda açılır; LAN/Hotspot çok oyunculu için sağ alttaki `LAN / HOTSPOT` butonundan veya `MENÜ → LAN / HOTSPOT` bölümünden PC sunucu IP'sini gir.)
+
+## v1.8.0 Yenilikleri
+
+- **Android WebView Cleartext & Ağ Güvenliği:** `network_security_config.xml`, `AndroidManifest.xml` (`android:networkSecurityConfig`) ve `capacitor.config.ts` (`androidScheme: 'http'`, `cleartext: true`) yapılandırmasıyla APK'dan yerel LAN/Hotspot (`ws://` ve `http://`) bağlantıları güvence altına alındı.
+- **LAN Sunucu PNA / CORS & `/ws/` Yükseltme Düzeltmesi:** `server/lanServer.mjs` üzerine `Access-Control-Allow-Private-Network: true`, `Access-Control-Allow-Headers: Content-Type` başlıkları ve `/ws/` yol desteği eklendi.
+- **Rakip Araç Çökme Koruması (`sanitizeLanCar`):** `LanRoomClient.ts` içinde eksik rakip araç verisine (`car.engine` / `redlineRpm`) karşı varsayılan doğrulama koruması, `8000ms` bağlantı zaman aşımı, `isConnectedTo()` hedef kontrolü ve kapalı soket uyarısı eklendi.
+- **Oda Kurucu & Lobi Ergonomisi:** `roomManager.mjs` içinde kurucunun kendi odasına tekrar katılması (`ALREADY_IN_ROOM`) engellendi; `LanLobbyModal.tsx` içinde adres değiştirilince otomatik yeniden bağlanma ve `Enter` tuşu desteği eklendi.
+- **Canlı Android Emülatör Doğrulaması:** PC ↔ Android APK eş zamanlı `ODA OLUŞTUR` ve `KATIL` akışı gerçek Android 14 emülatöründe test edildi.
 
 ## Öne Çıkan Özellikler (`v1.7.0`)
 

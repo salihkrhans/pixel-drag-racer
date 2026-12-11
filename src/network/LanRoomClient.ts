@@ -1,3 +1,4 @@
+import { STARTER_CAR } from '../data/starterData';
 import type { Car } from '../types/game';
 import {
   isHttpsBlockedLanWs,
@@ -47,6 +48,51 @@ export interface LanEventHandlers {
   onRematchStart?: () => void;
 }
 
+function sanitizeLanCar(rawCar: Partial<Car> | null | undefined): Car {
+  if (!rawCar || typeof rawCar !== 'object') {
+    return STARTER_CAR;
+  }
+  return {
+    ...STARTER_CAR,
+    ...rawCar,
+    engine: {
+      ...STARTER_CAR.engine,
+      ...(rawCar.engine ?? {}),
+      torqueCurve:
+        Array.isArray(rawCar.engine?.torqueCurve) && rawCar.engine.torqueCurve.length > 0
+          ? rawCar.engine.torqueCurve
+          : STARTER_CAR.engine.torqueCurve,
+    },
+    gearbox: {
+      ...STARTER_CAR.gearbox,
+      ...(rawCar.gearbox ?? {}),
+      gearRatios:
+        Array.isArray(rawCar.gearbox?.gearRatios) && rawCar.gearbox.gearRatios.length >= 4
+          ? rawCar.gearbox.gearRatios
+          : STARTER_CAR.gearbox.gearRatios,
+    },
+    equippedPartIds: {
+      ...STARTER_CAR.equippedPartIds,
+      ...(rawCar.equippedPartIds ?? {}),
+    },
+    ownedPartIds: Array.isArray(rawCar.ownedPartIds)
+      ? rawCar.ownedPartIds
+      : STARTER_CAR.ownedPartIds,
+    visual: {
+      ...STARTER_CAR.visual,
+      ...(rawCar.visual ?? {}),
+    },
+  };
+}
+
+function sanitizeOpponent(opponent: LanPlayerSummary | null): LanPlayerSummary | null {
+  if (!opponent) return null;
+  return {
+    ...opponent,
+    car: sanitizeLanCar(opponent.car),
+  };
+}
+
 export class LanRoomClient {
   private ws: WebSocket | null = null;
   private pingTimer: number | null = null;
@@ -71,6 +117,17 @@ export class LanRoomClient {
 
   public getSnapshot(): LanSessionSnapshot {
     return this.snapshot;
+  }
+
+  public isConnectedTo(rawHostInput: string): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    const parsed = parseLanServerAddress(rawHostInput);
+    if (!parsed.ok) {
+      return false;
+    }
+    return this.snapshot.wsUrl === parsed.wsUrl;
   }
 
   public setEventHandlers(handlers: LanEventHandlers): void {
@@ -158,7 +215,7 @@ export class LanRoomClient {
             });
             finish(false);
           }
-        }, 5000);
+        }, 8000);
 
         ws.onopen = () => {
           window.clearTimeout(connectTimeout);
@@ -269,11 +326,25 @@ export class LanRoomClient {
   }
 
   public createRoom(playerName: string, car: Car, config: LanRoomConfig): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.patchSnapshot({
+        status: 'error',
+        errorMessageTr: 'Sunucu bağlantısı açık değil. Önce BAĞLAN butonuna dokun.',
+      });
+      return;
+    }
     this.patchSnapshot({ errorMessageTr: null });
     this.send({ type: 'create_room', playerName, car, config });
   }
 
   public joinRoom(roomCode: string, playerName: string, car: Car): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.patchSnapshot({
+        status: 'error',
+        errorMessageTr: 'Sunucu bağlantısı açık değil. Önce BAĞLAN butonuna dokun.',
+      });
+      return;
+    }
     this.patchSnapshot({ errorMessageTr: null });
     this.send({
       type: 'join_room',
@@ -361,22 +432,25 @@ export class LanRoomClient {
         break;
       }
       case 'room_joined': {
+        const opp = sanitizeOpponent(msg.opponent);
         this.patchSnapshot({
           roomCode: msg.roomCode,
           slot: 'guest',
           config: msg.config,
-          opponent: msg.opponent,
+          opponent: opp,
           selfReady: false,
-          opponentReady: Boolean(msg.opponent?.ready),
+          opponentReady: Boolean(opp?.ready),
           errorMessageTr: null,
         });
         break;
       }
       case 'opponent_joined':
       case 'opponent_updated': {
+        const opp = sanitizeOpponent(msg.opponent);
+        if (!opp) break;
         this.patchSnapshot({
-          opponent: msg.opponent,
-          opponentReady: msg.opponent.ready,
+          opponent: opp,
+          opponentReady: opp.ready,
         });
         break;
       }

@@ -197,6 +197,14 @@ export function createRoomManager({ sendToPeer, nowMs = () => Date.now() }) {
         });
         return;
       }
+      if (room.host && room.host.peerId === peerId) {
+        sendToPeer(peerId, {
+          type: 'error',
+          code: 'ALREADY_IN_ROOM',
+          messageTr: 'Zaten bu odanın kurucususun.',
+        });
+        return;
+      }
       if (room.guest && room.guest.peerId !== peerId) {
         sendToPeer(peerId, {
           type: 'error',

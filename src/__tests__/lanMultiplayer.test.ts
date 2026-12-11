@@ -50,6 +50,8 @@ describe('LAN / Hotspot protocol & room manager', () => {
 
   it('validates and parses IPv4:port, hostnames, trimmed/quoted inputs, and detects invalid addresses', () => {
     const validCases: Array<[string, string, string]> = [
+      ['10.0.2.2:3001', 'ws://10.0.2.2:3001/ws', 'http://10.0.2.2:3001'],
+      ['127.0.0.1:3001', 'ws://127.0.0.1:3001/ws', 'http://127.0.0.1:3001'],
       ['172.20.10.5:3001', 'ws://172.20.10.5:3001/ws', 'http://172.20.10.5:3001'],
       ['  172.20.10.5:3001  ', 'ws://172.20.10.5:3001/ws', 'http://172.20.10.5:3001'],
       ['`172.20.10.5:3001`', 'ws://172.20.10.5:3001/ws', 'http://172.20.10.5:3001'],
@@ -185,5 +187,29 @@ describe('LAN / Hotspot protocol & room manager', () => {
     manager.removePeer('p1');
     manager.removePeer('p2');
     expect(manager.rooms.size).toBe(0);
+  });
+
+  it('prevents the host from joining their own room as a guest', () => {
+    const { manager, popAll } = createHarness();
+    manager.handleMessage('p1', {
+      type: 'create_room',
+      playerName: 'HOST',
+      car: STARTER_CAR,
+      config: { distanceId: 'quarter', conditionId: 'day-dry' },
+    });
+    const code = (popAll('p1')[0] as { roomCode: string }).roomCode;
+
+    manager.handleMessage('p1', {
+      type: 'join_room',
+      roomCode: code,
+      playerName: 'HOST',
+      car: STARTER_CAR,
+    });
+    const err = popAll('p1').find((m) => m.type === 'error') as {
+      code: string;
+      messageTr: string;
+    };
+    expect(err.code).toBe('ALREADY_IN_ROOM');
+    expect(manager.rooms.size).toBe(1);
   });
 });
