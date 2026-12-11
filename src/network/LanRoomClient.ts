@@ -1,7 +1,9 @@
 import type { Car } from '../types/game';
 import {
+  isHttpsBlockedLanWs,
   LAN_HOST_STORAGE_KEY,
   normalizeLanWsUrl,
+  parseLanServerAddress,
   resolveDefaultLanHostInput,
   type LanClientMessage,
   type LanPlayerSummary,
@@ -91,21 +93,44 @@ export class LanRoomClient {
   }
 
   public connect(rawHostInput: string): Promise<boolean> {
-    const trimmed = rawHostInput.trim();
-    const wsUrl = normalizeLanWsUrl(trimmed);
+    const parsed = parseLanServerAddress(rawHostInput);
+    if (!parsed.ok) {
+      this.disconnect(false);
+      this.patchSnapshot({
+        status: 'error',
+        hostInput: rawHostInput.trim(),
+        errorMessageTr: parsed.errorMessageTr,
+        rttMs: null,
+      });
+      return Promise.resolve(false);
+    }
+
+    const { wsUrl, httpOrigin, normalizedHost } = parsed;
 
     try {
-      if (typeof window !== 'undefined' && trimmed) {
-        window.localStorage.setItem(LAN_HOST_STORAGE_KEY, trimmed);
+      if (typeof window !== 'undefined' && normalizedHost) {
+        window.localStorage.setItem(LAN_HOST_STORAGE_KEY, normalizedHost);
       }
     } catch {
       // ignore storage errors
     }
 
+    if (isHttpsBlockedLanWs(wsUrl)) {
+      this.disconnect(false);
+      this.patchSnapshot({
+        status: 'error',
+        hostInput: normalizedHost,
+        wsUrl,
+        errorMessageTr: `HTTPS sayfasından yerel (${wsUrl}) bağlantısına tarayıcı güvenlik nedeniyle izin vermez. LAN / Hotspot için oyunu doğrudan ${httpOrigin} adresinden veya Android APK'dan aç.`,
+        rttMs: null,
+      });
+      return Promise.resolve(false);
+    }
+
     this.disconnect(false);
     this.patchSnapshot({
       status: 'connecting',
-      hostInput: trimmed,
+      hostInput: normalizedHost,
       wsUrl,
       errorMessageTr: null,
       rttMs: null,
@@ -182,10 +207,17 @@ export class LanRoomClient {
           }
           finish(false);
         };
-      } catch {
+      } catch (err) {
+        const isSecurityError =
+          (typeof DOMException !== 'undefined' &&
+            err instanceof DOMException &&
+            err.name === 'SecurityError') ||
+          /security|insecure|mixed|https/i.test(String(err));
         this.patchSnapshot({
           status: 'error',
-          errorMessageTr: 'Geçersiz sunucu adresi.',
+          errorMessageTr: isSecurityError
+            ? `HTTPS sayfasından yerel (${wsUrl}) bağlantısına tarayıcı güvenlik nedeniyle izin vermez. LAN / Hotspot için oyunu doğrudan ${httpOrigin} adresinden veya Android APK'dan aç.`
+            : 'Geçersiz sunucu adresi. Örn: 172.20.10.5:3001',
         });
         finish(false);
       }

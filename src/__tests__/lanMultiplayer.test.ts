@@ -3,7 +3,9 @@ import { createRoomManager } from '../../server/roomManager.mjs';
 import { STARTER_CAR } from '../data/starterData';
 import {
   DEFAULT_LAN_PORT,
+  isHttpsBlockedLanWs,
   normalizeLanWsUrl,
+  parseLanServerAddress,
 } from '../network/lanProtocol';
 
 function createHarness() {
@@ -41,6 +43,56 @@ describe('LAN / Hotspot protocol & room manager', () => {
     expect(normalizeLanWsUrl('ws://10.0.0.5:3001/ws')).toBe(
       'ws://10.0.0.5:3001/ws'
     );
+    expect(normalizeLanWsUrl('172.20.10.5:3001')).toBe(
+      'ws://172.20.10.5:3001/ws'
+    );
+  });
+
+  it('validates and parses IPv4:port, hostnames, trimmed/quoted inputs, and detects invalid addresses', () => {
+    const validCases: Array<[string, string, string]> = [
+      ['172.20.10.5:3001', 'ws://172.20.10.5:3001/ws', 'http://172.20.10.5:3001'],
+      ['  172.20.10.5:3001  ', 'ws://172.20.10.5:3001/ws', 'http://172.20.10.5:3001'],
+      ['`172.20.10.5:3001`', 'ws://172.20.10.5:3001/ws', 'http://172.20.10.5:3001'],
+      ['172.20.10.5 : 3001', 'ws://172.20.10.5:3001/ws', 'http://172.20.10.5:3001'],
+      ['192.168.1.10:3001', 'ws://192.168.1.10:3001/ws', 'http://192.168.1.10:3001'],
+      ['localhost:3001', 'ws://localhost:3001/ws', 'http://localhost:3001'],
+      ['http://172.20.10.5:3001', 'ws://172.20.10.5:3001/ws', 'http://172.20.10.5:3001'],
+      ['http://172.20.10.5:3001/', 'ws://172.20.10.5:3001/ws', 'http://172.20.10.5:3001'],
+      ['ws://172.20.10.5:3001', 'ws://172.20.10.5:3001/ws', 'http://172.20.10.5:3001'],
+      ['ws://172.20.10.5:3001/ws', 'ws://172.20.10.5:3001/ws', 'http://172.20.10.5:3001'],
+      ['https://drag.example.com', 'wss://drag.example.com/ws', 'https://drag.example.com'],
+      ['wss://drag.example.com/ws', 'wss://drag.example.com/ws', 'https://drag.example.com'],
+    ];
+
+    for (const [input, expectedWs, expectedHttp] of validCases) {
+      const parsed = parseLanServerAddress(input);
+      expect(parsed.ok, `expected "${input}" to parse`).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.wsUrl).toBe(expectedWs);
+        expect(parsed.httpOrigin).toBe(expectedHttp);
+      }
+    }
+
+    const invalidCases = [
+      '',
+      '   ',
+      '172.20.10.999:3001',
+      '172.20.10:3001',
+      '172.20.10.5:0',
+      '172.20.10.5:70000',
+      '172.20.10.5:abc',
+      'ftp://172.20.10.5:3001',
+      '172.20.10.5 3001',
+    ];
+
+    for (const input of invalidCases) {
+      const parsed = parseLanServerAddress(input);
+      expect(parsed.ok, `expected "${input}" to fail`).toBe(false);
+    }
+
+    expect(isHttpsBlockedLanWs('ws://172.20.10.5:3001/ws', 'https:')).toBe(true);
+    expect(isHttpsBlockedLanWs('wss://drag.example.com/ws', 'https:')).toBe(false);
+    expect(isHttpsBlockedLanWs('ws://172.20.10.5:3001/ws', 'http:')).toBe(false);
   });
 
   it('creates room, joins guest, syncs ready_stage countdown, and resolves winner', () => {

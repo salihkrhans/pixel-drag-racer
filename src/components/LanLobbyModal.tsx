@@ -6,7 +6,10 @@ import {
   TRACK_CONDITION_OPTIONS,
 } from '../engine/DragPhysicsEngine';
 import type { LanRoomClient, LanSessionSnapshot } from '../network/LanRoomClient';
-import { normalizeLanWsUrl } from '../network/lanProtocol';
+import {
+  isHttpsBlockedLanWs,
+  parseLanServerAddress,
+} from '../network/lanProtocol';
 import type { Car, RaceDistanceId, TrackConditionId } from '../types/game';
 
 interface LanLobbyModalProps {
@@ -26,16 +29,6 @@ interface LanInfoResponse {
   qrDataUrl: string | null;
 }
 
-function wsToHttpOrigin(wsUrl: string): string {
-  try {
-    const u = new URL(wsUrl);
-    const proto = u.protocol === 'wss:' ? 'https:' : 'http:';
-    return `${proto}//${u.host}`;
-  } catch {
-    return 'http://127.0.0.1:3001';
-  }
-}
-
 export function LanLobbyModal({
   client,
   session,
@@ -50,6 +43,10 @@ export function LanLobbyModal({
   const [lanInfo, setLanInfo] = useState<LanInfoResponse | null>(null);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
 
+  const parsedAddress = useMemo(() => parseLanServerAddress(hostInput), [hostInput]);
+  const httpsMixedContentBlocked =
+    parsedAddress.ok && isHttpsBlockedLanWs(parsedAddress.wsUrl);
+
   const playerPerf = useMemo(() => computeCarPerformance(car), [car]);
   const opponentPerf = useMemo(
     () => (session.opponent ? computeCarPerformance(session.opponent.car) : null),
@@ -58,8 +55,13 @@ export function LanLobbyModal({
 
   // Fetch detected LAN/Hotspot IPs from host server when available, and render QR
   useEffect(() => {
+    if (!parsedAddress.ok || httpsMixedContentBlocked) {
+      setLanInfo(null);
+      return;
+    }
+
     let active = true;
-    const httpOrigin = wsToHttpOrigin(normalizeLanWsUrl(hostInput));
+    const httpOrigin = parsedAddress.httpOrigin;
 
     fetch(`${httpOrigin}/api/lan-info`)
       .then((res) => (res.ok ? res.json() : null))
@@ -78,13 +80,17 @@ export function LanLobbyModal({
     return () => {
       active = false;
     };
-  }, [hostInput, session.status]);
+  }, [parsedAddress, httpsMixedContentBlocked, session.status]);
 
   // Fallback client-side QR code when /api/lan-info is unreachable or custom IP entered
   useEffect(() => {
     if (lanInfo?.qrDataUrl) return;
+    if (!parsedAddress.ok) {
+      setQrUrl(null);
+      return;
+    }
     let active = true;
-    const shareHttpUrl = wsToHttpOrigin(normalizeLanWsUrl(hostInput));
+    const shareHttpUrl = parsedAddress.httpOrigin;
     QRCode.toDataURL(shareHttpUrl, {
       margin: 1,
       width: 180,
@@ -99,7 +105,7 @@ export function LanLobbyModal({
     return () => {
       active = false;
     };
-  }, [hostInput, lanInfo]);
+  }, [parsedAddress, lanInfo]);
 
   const handleConnect = async () => {
     await client.connect(hostInput);
@@ -224,6 +230,20 @@ export function LanLobbyModal({
                   {url.replace(/^https?:\/\//, '')}
                 </button>
               ))}
+            </div>
+          )}
+
+          {httpsMixedContentBlocked && parsedAddress.ok && (
+            <div className="space-y-1.5 rounded border border-amber-500/70 bg-amber-950/45 px-2.5 py-2 text-[11px] text-amber-200">
+              <div>
+                HTTPS sayfasından yerel HTTP/WS sunucusuna (<span className="font-mono">{parsedAddress.normalizedHost}</span>) tarayıcı güvenlik nedeniyle izin vermez.
+              </div>
+              <a
+                href={parsedAddress.httpOrigin}
+                className="inline-block rounded border border-amber-400 bg-amber-400/20 px-2.5 py-1 font-pixel text-[10px] font-bold text-amber-200 hover:bg-amber-400/30"
+              >
+                OYUNU {parsedAddress.httpOrigin} ADRESİNDE AÇ →
+              </a>
             </div>
           )}
 
